@@ -1,12 +1,28 @@
 """Session friction hints, retained only as ignored local counters and hashes."""
 
-import fcntl
 import hashlib
 import json
+import os
 import shlex
+from contextlib import contextmanager
 from pathlib import Path
 
 from ai_dlc.files import atomic_write, inside
+from ai_dlc.harness.hook_shim import SHELL_TOOLS
+from ai_dlc.locking import project_write_lock
+
+
+@contextmanager
+def _session_lock(root: Path, path: Path):
+    if os.name == "nt":
+        with project_write_lock(root):
+            yield
+        return
+    import fcntl
+
+    with (inside(root, str(path.with_suffix(".lock").relative_to(root)))).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def _responses(value):
@@ -60,8 +76,7 @@ def track_friction(root: Path, event: str, payload: dict, result: dict) -> dict:
         if event == "stop" and not path.exists():
             return result
         path.parent.mkdir(parents=True, exist_ok=True)
-        with inside(root, str(path.with_suffix(".lock").relative_to(root))).open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with _session_lock(root, path):
             state: dict = json.loads(path.read_text()) if path.exists() else {"count": 0}
             if event == "stop":
                 if state["count"] >= 3 and not payload.get("stop_hook_active"):
@@ -69,10 +84,12 @@ def track_friction(root: Path, event: str, payload: dict, result: dict) -> dict:
                         f"This session hit {state['count']} refusals; consider a learning note (`ai-dlc knowledge note learnings/...`)"
                     )
                 return result
-            data = payload.get("tool_input", {})
+            data = payload.get("tool_input")
+            data = data if isinstance(data, dict) else {}
             command = data.get("command", data.get("cmd", ""))
+            command = command if isinstance(command, str) else ""
             count = int(result.get("decision") == "deny") if event == "pre-tool" else 0
-            if command and payload.get("tool_name") in {"Bash", "exec_command"}:
+            if command and payload.get("tool_name") in SHELL_TOOLS:
                 digest = hashlib.sha256(command.encode()).hexdigest()
                 if event == "pre-tool":
                     count += int(state.get("last_command") == digest)

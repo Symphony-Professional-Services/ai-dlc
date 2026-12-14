@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_dlc.contracts import manifest, validate_request, validate_response
+from ai_dlc.errors import RefusedError
 
 # Explicit extension transports implemented by Registry.get; not vendor aliases.
 EXTENSION_PROVIDER_KINDS = frozenset({"executable", "python"})
@@ -23,6 +24,34 @@ PROVIDER_KIND_ALIASES = {
     "cloudflare": "github",
     "knowledge": "obsidian",
 }
+
+
+REMOVED_PROVIDER_KINDS = {
+    "linear": (
+        "The Linear tracker adapter was removed after ai-dlc 0.4.0; select github-issues "
+        "or jira-cloud, or run `ai-dlc project tracker-migrate` from ai-dlc 0.4.0 to move "
+        "Linear-bound work first"
+    ),
+}
+
+
+class RemovedProviderError(RefusedError):
+    """A configuration selects a provider kind whose adapter ai-dlc no longer ships."""
+
+
+def refuse_removed_kind(kind: object) -> None:
+    """Raise the typed removal refusal when ``kind`` names a removed adapter."""
+    if isinstance(kind, str) and kind in REMOVED_PROVIDER_KINDS:
+        raise RemovedProviderError(REMOVED_PROVIDER_KINDS[kind])
+
+
+def provider_kind(config: Mapping[str, Any], provider_id: str | None) -> str | None:
+    """Resolve a selected provider's normalized runtime kind without loading it."""
+    if provider_id is None:
+        return None
+    settings = config.get("providers", {}).get(provider_id, {})
+    kind = settings.get("kind", settings.get("type", provider_id))
+    return PROVIDER_KIND_ALIASES.get(kind, kind)
 
 
 def verify_artifact(path, expected):
@@ -76,10 +105,34 @@ class ExecutableProvider:
     def append(self, path, body, operation_id):
         return self.invoke("append", {"path": path, "body": body, "operation_id": operation_id})
 
-    def pull_request_create(self, title, body, base, head):
+    def pull_request_create(self, title, body, base, head, draft=False):
         return self.invoke(
-            "pull_request_create", {"title": title, "body": body, "base": base, "head": head}
+            "pull_request_create",
+            {"title": title, "body": body, "base": base, "head": head, "draft": draft},
         )
+
+    def pull_requests(self, since, limit=200):
+        return self.invoke("pull_requests", {"since": since, "limit": limit})
+
+    def get(self, id):
+        return self.invoke("get", {"id": id})
+
+    def search(self, **filters):
+        return self.invoke("search", filters)
+
+    def list_changed(self, since):
+        return self.invoke("list_changed", {"since": since})
+
+    def propose(self, records, branch, title, body=""):
+        return self.invoke(
+            "propose", {"records": records, "branch": branch, "title": title, "body": body}
+        )
+
+    def list_since(self, since):
+        return self.invoke("list_since", {"since": since})
+
+    def fetch(self, id):
+        return self.invoke("fetch", {"id": id})
 
 
 def module_manifest(distribution, files, hashes):
@@ -159,8 +212,9 @@ class Registry:
         if id in self.registered_operations:
             return operation in self.registered_operations[id]
         cfg = self.config.get("providers", {}).get(id, {})
-        kind = cfg.get("kind", cfg.get("type", id))
-        if kind in {"linear", "github-issues", "jira-cloud", "plane"}:
+        kind = provider_kind(self.config, id)
+        refuse_removed_kind(kind)
+        if kind in {"github-issues", "jira-cloud", "plane"}:
             return operation == "capabilities"
         operations = cfg.get("operations", [])
         if not isinstance(operations, list) or not all(
@@ -173,8 +227,8 @@ class Registry:
         if id in self.cache:
             return self.cache[id]
         cfg = self.config.get("providers", {}).get(id, {})
-        kind = cfg.get("kind", cfg.get("type", id))
-        kind = PROVIDER_KIND_ALIASES.get(kind, kind)
+        kind = provider_kind(self.config, id)
+        refuse_removed_kind(kind)
         if kind == "openspec":
             from .openspec import OpenSpecProvider
 
@@ -190,10 +244,27 @@ class Registry:
             if not vault:
                 raise ValueError("Configure paths.vault for knowledge provider")
             provider = Knowledge(Path(vault))
-        elif kind == "linear":
-            from .linear import LinearProvider
+        elif kind == "git":
+            from .git_knowledge import GitKnowledge
 
-            provider = LinearProvider(cfg, environ=self.environ)
+            provider = GitKnowledge(
+                cfg,
+                environ=self.environ,
+                base=self.root,
+                scm=lambda root, repository, base: self.scm_for(root, repository, base),
+            )
+        elif kind == "confluence-cloud":
+            from .confluence_cloud import ConfluenceCloud
+
+            provider = ConfluenceCloud(cfg, environ=self.environ)
+        elif kind == "zoom":
+            from .zoom import Zoom
+
+            provider = Zoom(cfg, environ=self.environ)
+        elif kind == "google-meet":
+            from .google_meet import GoogleMeet
+
+            provider = GoogleMeet(cfg, environ=self.environ)
         elif kind == "plane":
             context = {
                 "root": str(self.root.resolve()),
@@ -300,13 +371,30 @@ class Registry:
         self.cache[id] = provider
         return provider
 
+    def scm_for(self, root, repository, base):
+        """The project's ``scm`` provider, bound to another repository and checkout.
+
+        The git knowledge provider opens its pull requests only through this role.
+        """
+        scm_id = self.config.get("roles", {}).get("scm") or "github"
+        config = {
+            **self.config,
+            "scm": {"repository": repository, "target_branch": base},
+        }
+        return Registry(config, root=root, environ=self.environ).get(scm_id)
+
     def invoke(self, provider_id, operation, payload):
         # Public generic invocation cannot authorize completion. The workflow service
         # calls providers internally only after fresh evidence checks.
         cfg = self.config.get("providers", {}).get(provider_id, {})
         terminal = {"closed", "done", "completed", "complete", "canceled", "cancelled"}
+        # A status mapping is one native value or a list of them (Jira maps several
+        # statuses to one state); every terminal value is refused.
         terminal.update(
-            str(v).lower() for k, v in cfg.get("statuses", {}).items() if k.lower() in terminal
+            str(item).lower()
+            for k, v in cfg.get("statuses", {}).items()
+            if k.lower() in terminal
+            for item in (v if isinstance(v, list) else [v])
         )
         if operation in {"complete", "reconcile_closed"}:
             raise ValueError("Terminal transitions require work.finish and its gates")
@@ -324,6 +412,16 @@ class Registry:
             "deployment",
             "append",
             "pull_request_create",
+            "pull_requests",
+            "get",
+            "search",
+            "list_changed",
+            "propose",
+            "upsert_page",
+            "get_page_by_key",
+            "list_children",
+            "list_since",
+            "fetch",
         }:
             result = getattr(provider, operation)(**request.payload)
         else:
@@ -349,12 +447,15 @@ class Registry:
             "builtins": [
                 "jira-cloud",
                 "plane",
-                "linear",
                 "github-issues",
                 "openspec",
                 "github",
                 "github-deployment",
                 "obsidian",
+                "git",
+                "confluence-cloud",
+                "zoom",
+                "google-meet",
             ],
             "release": "ai-dlc/0.4.0",
         }

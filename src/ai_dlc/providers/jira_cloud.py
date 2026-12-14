@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import uuid
+from datetime import datetime
 from urllib.parse import urlsplit
 
 import httpx
@@ -22,7 +23,31 @@ MAX_BYTES = 8 * 1024 * 1024
 MAX_REQUESTS = 300
 MISSING_PROPERTY = object()
 STATES = ("open", "in_progress", "closed", "cancelled")
+# Optional normalized states for workflows with a review or decision-wait status (KAN's
+# In Review and Needs Decision). Unmapped, those statuses read as unknown.
+OPTIONAL_STATES = ("in_review", "needs_decision")
+# Normalized states a transition may target; the first status ID mapped to the state is
+# where the transition lands.
+TRANSITION_STATES = ("in_progress", "in_review", "needs_decision", "closed")
+# Normalized states a transition may start from; terminal and unknown states never move.
+MOVABLE_STATES = ("open", "in_progress", "in_review", "needs_decision")
 RESERVED = {"project", "issuetype", "summary", "description", "properties", "ai-dlc"}
+# The fields a Decision carries (KAN-518): each names the custom field ID that holds it.
+DECISION_FIELDS = ("options", "recommendation", "default", "scope", "due")
+# The keys of a decide payload that are a create payload's too.
+CREATE_KEYS = ("title", "body", "labels", "correlation", "operation_id", "parent")
+
+
+# Jira's status categories, as the tracker role's read reports them (KAN-537).
+CATEGORIES = {"new": "todo", "indeterminate": "in_progress", "done": "done"}
+
+
+def category(fields):
+    """todo, in_progress or done; only Jira's own done category finishes an issue."""
+    status = fields.get("status")
+    group = status.get("statusCategory") if isinstance(status, dict) else None
+    key = group.get("key") if isinstance(group, dict) else None
+    return CATEGORIES.get(str(key), "in_progress")
 
 
 class JiraRefusal(RefusedError):
@@ -78,15 +103,68 @@ def cloud_settings(config, *, selected=True):
         identity(config.get("account_id"), "account ID")
         for key in ("project_id", "issue_type_id"):
             identity(config.get(key), key, numeric=True)
+        # issue_type_id is the type ai-dlc creates; issue_type_ids widens what it reads,
+        # transitions and links (a project's stories, tasks and bugs).
+        extra_types = config.get("issue_type_ids", [])
+        if not isinstance(extra_types, list):
+            raise JiraRefusal("Jira issue_type_ids must be a list of issue type IDs")
+        for value in extra_types:
+            identity(value, "issue type ID", numeric=True)
+        config["issue_type_ids"] = list(dict.fromkeys([config["issue_type_id"], *extra_types]))
+        decision = config.get("decision")
+        if decision is not None:
+            # Optional: the work type, fields and link a Decision is filed with (decide).
+            if not isinstance(decision, dict) or set(decision) - {
+                "issue_type_id",
+                "link_type",
+                "fields",
+            }:
+                raise JiraRefusal("Jira decision settings support issue_type_id, link_type, fields")
+            identity(decision.get("issue_type_id"), "decision issue type ID", numeric=True)
+            decision.setdefault("link_type", "Blocks")
+            identity(decision["link_type"], "decision link type")
+            names = decision.get("fields")
+            if (
+                not isinstance(names, dict)
+                or set(names) != set(DECISION_FIELDS)
+                or not all(
+                    isinstance(value, str) and re.fullmatch(r"customfield_[0-9]+", value)
+                    for value in names.values()
+                )
+                or len(set(names.values())) != len(names)
+            ):
+                raise JiraRefusal(
+                    "Jira decision fields map options, recommendation, default, scope and due "
+                    "to distinct custom field IDs"
+                )
+            config["issue_type_ids"].append(decision["issue_type_id"])
+            config["issue_type_ids"] = list(dict.fromkeys(config["issue_type_ids"]))
         if not re.fullmatch(r"[A-Z][A-Z0-9_]*", str(config.get("project_key", ""))):
             raise JiraRefusal("Jira requires the reviewed project key")
         statuses = config.get("statuses", {})
-        if not isinstance(statuses, dict) or set(statuses) != set(STATES):
-            raise JiraRefusal("Jira requires explicit open/in_progress/closed/cancelled status IDs")
-        for value in statuses.values():
-            identity(value, "status ID", numeric=True)
-        if len(set(statuses.values())) != len(STATES):
+        if (
+            not isinstance(statuses, dict)
+            or not set(STATES) <= set(statuses)
+            or set(statuses) - set(STATES) - set(OPTIONAL_STATES)
+        ):
+            raise JiraRefusal(
+                "Jira requires explicit open/in_progress/closed/cancelled status IDs; "
+                "in_review and needs_decision are optional"
+            )
+        # A state maps to one status ID or to a nonempty list of them, so several native
+        # statuses can share one normalized state (To Do and Ready for Agent are both open).
+        normalized = {}
+        for state, value in statuses.items():
+            values = value if isinstance(value, list) else [value]
+            if not values:
+                raise JiraRefusal(f"Jira status mapping for {state} requires a status ID")
+            for item in values:
+                identity(item, "status ID", numeric=True)
+            normalized[state] = values
+        mapped = [item for values in normalized.values() for item in values]
+        if len(set(mapped)) != len(mapped):
             raise JiraRefusal("Jira status mappings must be distinct")
+        config["statuses"] = normalized
         resolutions = config.get("resolutions", {})
         if not isinstance(resolutions, dict) or set(resolutions) != {"closed", "cancelled"}:
             raise JiraRefusal("Jira requires successful and cancelled resolution IDs")
@@ -105,8 +183,13 @@ def cloud_settings(config, *, selected=True):
         ):
             raise JiraRefusal("Jira create_fields cannot override reserved generated fields")
         transitions = config.get("transitions", {})
-        if not isinstance(transitions, dict) or set(transitions) - {"in_progress", "closed"}:
-            raise JiraRefusal("Jira transition settings support in_progress and closed only")
+        if not isinstance(transitions, dict) or set(transitions) - set(TRANSITION_STATES):
+            raise JiraRefusal(
+                "Jira transition settings support in_progress, in_review, needs_decision "
+                "and closed only"
+            )
+        if set(transitions) & set(OPTIONAL_STATES) - set(normalized):
+            raise JiraRefusal("Jira transition settings name a state with no status mapping")
         for entry in transitions.values():
             if (
                 not isinstance(entry, dict)
@@ -201,6 +284,10 @@ def validate_fields(metadata, values):
                 return type(item) is int
             if kind == "boolean":
                 return type(item) is bool
+            if kind == "date":
+                return isinstance(item, str) and bool(
+                    re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", item)
+                )
             if kind in {
                 "project",
                 "issuetype",
@@ -265,13 +352,14 @@ class JiraCloudProvider:
         self.client = client or httpx.Client(timeout=30, follow_redirects=False)
         self.owned_client = client is None
         self.requests_used = 0
+        self.account = None
         self.base = "https://api.atlassian.com/ex/jira/" + self.config["cloud_id"] + "/rest/api/3/"
 
     def close(self):
         if self.owned_client:
             self.client.close()
 
-    def request(self, method, path, *, params=None, body=None, missing_property=False):
+    def request(self, method, path, *, params=None, body=None, missing_property=False, empty=False):
         self.requests_used += 1
         if self.requests_used > MAX_REQUESTS:
             raise JiraUncertain("Jira complete operation request budget exhausted")
@@ -295,7 +383,7 @@ class JiraCloudProvider:
             raise JiraUncertain(
                 f"Jira request refused (HTTP {response.status_code}); verify permissions and reviewed fields"
             )
-        if response.status_code == 204:
+        if response.status_code == 204 or empty and not response.content:
             return None
         if len(response.content) > MAX_BYTES:
             raise JiraUncertain("Jira response exceeds complete-response budget")
@@ -366,7 +454,7 @@ class JiraCloudProvider:
                 raise JiraUncertain("Jira discovery pagination is incomplete")
         raise JiraUncertain("Jira discovery pagination budget exhausted; results incomplete")
 
-    def metadata(self):
+    def metadata(self, issue_type_id=None):
         project = self.request("GET", "project/" + self.config["project_id"])
         if (
             not isinstance(project, dict)
@@ -375,15 +463,12 @@ class JiraCloudProvider:
         ):
             raise JiraRefusal("Jira project identity mismatch")
         path = "issue/createmeta/" + self.config["project_id"] + "/issuetypes"
+        selected = issue_type_id or self.config["issue_type_id"]
         types = self.pages(path, "issueTypes")
-        matches = [
-            row
-            for row in types
-            if row["id"] == self.config["issue_type_id"] and row.get("subtask") is False
-        ]
+        matches = [row for row in types if row["id"] == selected and row.get("subtask") is False]
         if len(matches) != 1:
             raise JiraRefusal("Jira selected standard issue type is unavailable")
-        rows = self.pages(path + "/" + self.config["issue_type_id"], "fields", id_key="fieldId")
+        rows = self.pages(path + "/" + selected, "fields", id_key="fieldId")
         return {row["fieldId"]: row for row in rows}
 
     def reference(self, reference):
@@ -403,14 +488,17 @@ class JiraCloudProvider:
             raise JiraRefusal("Jira reference belongs to another project or is unsupported")
         return reference
 
-    def raw_read(self, reference):
+    def raw_read(self, reference, *, links=False):
         selected = self.reference(reference)
+        fields = "project,issuetype,status,resolution,description,summary,labels"
         row = self.request(
             "GET",
             "issue/" + selected,
             params={
-                "fields": "project,issuetype,status,resolution,description",
+                "fields": fields + (",issuelinks" if links else ""),
                 "properties": "ai-dlc",
+                # The newest status changes come in the same answer; see ``started``.
+                **({"expand": "changelog"} if links else {}),
             },
         )
         if not isinstance(row, dict) or row.get("id" if selected.isdigit() else "key") != selected:
@@ -439,6 +527,11 @@ class JiraCloudProvider:
                 raise JiraRefusal("Jira issue property response is incomplete")
         if not isinstance(row["properties"], dict):
             raise TypeError("Jira issue property evidence is incomplete")
+        if correlation is None and "ai-dlc" not in row["properties"]:
+            # An issue ai-dlc did not create (filed by a person, an agent through another
+            # tool, or hangar) has no property to check. Read, transition and link still
+            # apply to it; find and create match only issues that carry the property.
+            return True
         fields = row["fields"]
         prop = row["properties"].get("ai-dlc")
         texts = adf_text(fields.get("description"))
@@ -472,10 +565,10 @@ class JiraCloudProvider:
         if "resolution" not in fields:
             raise JiraRefusal("Jira resolution evidence is incomplete")
         for key, expected in [
-            ("project", self.config["project_id"]),
-            ("issuetype", self.config["issue_type_id"]),
+            ("project", [self.config["project_id"]]),
+            ("issuetype", self.config["issue_type_ids"]),
         ]:
-            if not isinstance(fields.get(key), dict) or fields[key].get("id") != expected:
+            if not isinstance(fields.get(key), dict) or fields[key].get("id") not in expected:
                 raise JiraRefusal("Jira issue project/type identity mismatch")
         issue_id = identity(row.get("id"), "numeric issue ID", numeric=True)
         key = self.reference(identity(row.get("key"), "issue key"))
@@ -494,30 +587,155 @@ class JiraCloudProvider:
         if resolution is not None and not isinstance(resolution, dict):
             raise JiraRefusal("Jira resolution identity is incomplete")
         states, resolutions = self.config["statuses"], self.config["resolutions"]
-        if status_id == states["cancelled"] or resolution_id in resolutions["cancelled"]:
+        active = next((name for name in MOVABLE_STATES if status_id in states.get(name, [])), None)
+        if status_id in states["cancelled"] or resolution_id in resolutions["cancelled"]:
             state = "cancelled"
-        elif status_id == states["closed"] and resolution_id in resolutions["closed"]:
+        elif status_id in states["closed"] and resolution_id in resolutions["closed"]:
             state = "closed"
         elif (
-            resolution_id is None
-            and status_id in {states["open"], states["in_progress"]}
+            active is not None
+            and resolution_id is None
             and status.get("statusCategory", {}).get("key") != "done"
         ):
-            state = "open" if status_id == states["open"] else "in_progress"
+            state = active
         else:
             state = "unknown"
-        return {
+        result = {
             "id": issue_id,
             "url": self.config["site_url"] + "/browse/" + key,
             "state": state,
             "native_status_id": status_id,
             "native_resolution_id": resolution_id,
         }
+        labels = fields.get("labels")
+        if isinstance(labels, list) and all(isinstance(label, str) for label in labels):
+            result["labels"] = labels
+        return result
 
     def read(self, reference):
         row = self.raw_read(reference)
         self.evidence(row)
         return self.item(row)
+
+    def kind(self, fields):
+        """work, epic or decision, from the issue type (KAN-537)."""
+        issue_type = fields.get("issuetype")
+        if not isinstance(issue_type, dict):
+            raise JiraUncertain("Jira issue type evidence is incomplete")
+        name = str(issue_type.get("name") or "").casefold()
+        decision = (self.config.get("decision") or {}).get("issue_type_id")
+        if name == "decision" or (decision and issue_type.get("id") == decision):
+            return "decision"
+        level = issue_type.get("hierarchyLevel")
+        if name == "epic" or (type(level) is int and level >= 1):
+            return "epic"
+        return "work"
+
+    def blockers(self, fields):
+        """The issues that block this one: the inward issue of each Blocks link.
+
+        A link summary carries no labels, so each blocker is read on its own. Missing
+        link evidence, or a blocker that can't be read, returns ``None``: the provider
+        can't tell what blocks the issue, which is never the same as "unblocked".
+        """
+        links = fields.get("issuelinks")
+        if not isinstance(links, list) or len(links) > MAX_ROWS:
+            return None
+        link_type = (self.config.get("decision") or {}).get("link_type", "Blocks")
+        found = []
+        for link in links:
+            if not isinstance(link, dict) or not isinstance(link.get("type"), dict):
+                return None
+            inward = link.get("inwardIssue")
+            if link["type"].get("name") != link_type or inward is None:
+                continue
+            ref = inward.get("id") if isinstance(inward, dict) else None
+            if not isinstance(ref, str) or not re.fullmatch(r"[0-9]+", ref):
+                return None
+            try:
+                row = self.request(
+                    "GET", "issue/" + ref, params={"fields": "issuetype,status,labels"}
+                )
+            except (JiraUncertain, JiraRefusal):
+                return None
+            if (
+                not isinstance(row, dict)
+                or row.get("id") != ref
+                or not isinstance(row.get("key"), str)
+                or not isinstance(row.get("fields"), dict)
+            ):
+                return None
+            labels = row["fields"].get("labels") or []
+            if not isinstance(labels, list) or not all(isinstance(x, str) for x in labels):
+                return None
+            try:
+                blocker_kind = self.kind(row["fields"])
+            except JiraUncertain:
+                return None
+            found.append(
+                {
+                    "key": row["key"],
+                    "url": self.config["site_url"] + "/browse/" + row["key"],
+                    "category": category(row["fields"]),
+                    "kind": blocker_kind,
+                    "labels": labels,
+                }
+            )
+        return found
+
+    def described(self, reference):
+        """``read``'s answer: the item with its key, kind, category and blockers.
+
+        ``blocked_by`` is left out when the blockers can't be read, so a caller that
+        needs them fails closed while every other read still gets the item.
+        """
+        row = self.raw_read(reference, links=True)
+        self.evidence(row)
+        result = self.item(row)
+        fields = row["fields"]
+        answer = {
+            **result,
+            "key": result["url"].rsplit("/", 1)[1],
+            "kind": self.kind(fields),
+            "category": category(fields),
+        }
+        blocked_by = self.blockers(fields)
+        if blocked_by is not None:
+            answer["blocked_by"] = blocked_by
+        started = self.started(row)
+        if started is not None:
+            answer["started_at"] = started
+        return answer
+
+    def started(self, row):
+        """When the issue first moved to a started status (KAN-515), or ``None``.
+
+        Read from the changelog Jira sends with the issue, so it costs no request. When
+        that changelog is truncated, the first move may be missing, so it is unknown.
+        """
+        changelog = row.get("changelog")
+        if not isinstance(changelog, dict):
+            return None
+        histories, total = changelog.get("histories"), changelog.get("total")
+        if not isinstance(histories, list) or type(total) is not int or total > len(histories):
+            return None
+        states = self.config["statuses"]
+        started = {status for name in MOVABLE_STATES[1:] for status in states.get(name, [])}
+        moments = []
+        for history in histories:
+            if not isinstance(history, dict) or not isinstance(history.get("items"), list):
+                return None
+            if any(
+                isinstance(item, dict)
+                and item.get("field") == "status"
+                and item.get("to") in started
+                for item in history["items"]
+            ):
+                try:
+                    moments.append(datetime.fromisoformat(str(history.get("created"))))
+                except ValueError:
+                    return None
+        return min(moments).isoformat() if moments else None
 
     def find(self, correlation):
         rows, tokens, ids = [], set(), set()
@@ -526,7 +744,7 @@ class JiraCloudProvider:
             body = {
                 "jql": "project = " + self.config["project_id"] + " ORDER BY id",
                 "maxResults": 100,
-                "fields": ["project", "issuetype", "status", "resolution", "description"],
+                "fields": ["project", "issuetype", "status", "resolution", "description", "labels"],
                 "properties": ["ai-dlc"],
             }
             if token:
@@ -565,18 +783,71 @@ class JiraCloudProvider:
             tokens.add(token)
         raise JiraUncertain("Jira correlation search page budget exhausted; incomplete")
 
-    def create(self, payload):
+    def plain_fields(self, metadata, values):
+        """Jira values for plain custom field values: ADF text, option IDs, dates."""
+        result = {}
+        for key, value in values.items():
+            if not re.fullmatch(r"customfield_[0-9]+", key) or key not in metadata:
+                raise JiraRefusal(f"Jira field is not a custom field of this work type: {key}")
+            meta = metadata[key]
+            if str(meta.get("schema", {}).get("custom", "")).endswith(":textarea"):
+                lines = value if isinstance(value, list) else [str(value)]
+                result[key] = adf([str(line) for line in lines])
+            elif "allowedValues" in meta and isinstance(value, str):
+                allowed = meta["allowedValues"] if isinstance(meta["allowedValues"], list) else []
+                chosen = [
+                    row
+                    for row in allowed
+                    if isinstance(row, dict)
+                    and str(row.get("value", "")).casefold() == value.casefold()
+                ]
+                if len(chosen) != 1:
+                    raise JiraRefusal(f"Jira field value is not one of its allowed values: {key}")
+                result[key] = {"id": identity(chosen[0].get("id"), "option ID")}
+            else:
+                result[key] = value
+        return result
+
+    def create(self, payload, *, decision=False):
+        issue_type_id = payload.get("issue_type") or self.config["issue_type_id"]
+        if issue_type_id not in self.config["issue_type_ids"]:
+            raise JiraRefusal("Jira work type is not one of the configured issue_type_ids")
+        settings = self.config.get("decision") or {}
+        if issue_type_id == settings.get("issue_type_id") and not decision:
+            # A Decision is filed only by decide, which sets just its question fields.
+            raise JiraRefusal("File a Decision with decide (tracker_create_decision), not create")
+        links = [(link["type"], self.read(link["target"])) for link in payload.get("links") or []]
+        parent = self.read(payload["parent"]) if payload.get("parent") else None
         existing = self.find(payload["correlation"])["items"]
         if existing:
-            return existing[0]
+            item = existing[0]
+        else:
+            item = self.file(payload, issue_type_id, parent)
+        for link_type, target in links:
+            self.issue_link(item["id"], target["id"], link_type)
+        return item
+
+    def file(self, payload, issue_type_id, parent):
+        # create_fields are reviewed for the configured type only.
+        typed = issue_type_id != self.config["issue_type_id"]
+        defaults = {} if typed else self.config.get("create_fields", {})
         fields = {
-            **self.config.get("create_fields", {}),
+            **defaults,
             "project": {"id": self.config["project_id"]},
-            "issuetype": {"id": self.config["issue_type_id"]},
+            "issuetype": {"id": issue_type_id},
             "summary": payload["title"],
             "description": adf([payload.get("body", ""), payload["correlation"]]),
         }
-        validate_fields(self.metadata(), fields)
+        if payload.get("labels"):
+            fields["labels"] = list(dict.fromkeys([*fields.get("labels", []), *payload["labels"]]))
+        metadata = self.metadata(issue_type_id)
+        fields.update(self.plain_fields(metadata, payload.get("fields") or {}))
+        validate_fields(metadata, fields)
+        if parent is not None:
+            # The parent field's schema is not a plain value; it is checked for presence only.
+            if "parent" not in metadata:
+                raise JiraRefusal("Jira work type has no parent field")
+            fields["parent"] = {"id": parent["id"]}
         prop = {
             "schema": 1,
             **self.scope(),
@@ -597,14 +868,185 @@ class JiraCloudProvider:
             raise JiraRefusal("Jira create read-back identity mismatch; outcome uncertain")
         return self.item(row)
 
+    def decide(self, payload):
+        """File a Decision with its fields and a link blocking the work item (``create``)."""
+        settings = self.config.get("decision")
+        if not settings:
+            raise JiraRefusal("Jira decision settings are not configured; decide is unavailable")
+        work = self.read(payload["blocks"])
+        if work["state"] not in MOVABLE_STATES:
+            raise JiraRefusal("A Decision blocks open work only")
+        names = settings["fields"]
+        options = [f"{number}. {option}" for number, option in enumerate(payload["options"], 1)]
+        typed = {
+            **{key: payload[key] for key in CREATE_KEYS if key in payload},
+            "issue_type": settings["issue_type_id"],
+            "fields": {
+                names["options"]: options,
+                names["recommendation"]: payload["recommendation"],
+                names["default"]: payload["default"],
+                names["scope"]: payload["scope"],
+                names["due"]: payload["due"],
+            },
+            "links": [{"type": settings["link_type"], "target": payload["blocks"]}],
+        }
+        return {**self.create(typed, decision=True), "blocks": work["url"]}
+
+    def issue_link(self, source_id, target_id, link_type):
+        def linked():
+            row = self.request("GET", "issue/" + source_id, params={"fields": "issuelinks"})
+            rows = row.get("fields", {}).get("issuelinks") if isinstance(row, dict) else None
+            if not isinstance(rows, list) or len(rows) > MAX_ROWS:
+                raise JiraUncertain("Jira issue link read-back is incomplete")
+            return any(
+                isinstance(link, dict)
+                and isinstance(link.get("type"), dict)
+                and link["type"].get("name") == link_type
+                and isinstance(link.get("outwardIssue"), dict)
+                and link["outwardIssue"].get("id") == target_id
+                for link in rows
+            )
+
+        if linked():
+            return
+        try:
+            # On POST, inwardIssue takes the type's outward description: inwardIssue
+            # "blocks" outwardIssue. Read from the source, the target shows as outwardIssue.
+            self.request(
+                "POST",
+                "issueLink",
+                body={
+                    "type": {"name": link_type},
+                    "inwardIssue": {"id": source_id},
+                    "outwardIssue": {"id": target_id},
+                },
+                empty=True,  # Jira answers 201 with no body
+            )
+        except RuntimeError:
+            if linked():
+                return
+            raise
+        if not linked():
+            raise JiraUncertain(
+                "Jira did not confirm the issue link; inspect the work item's links"
+            )
+
+    def update(self, payload):
+        """Set the summary, description or labels of an open issue, then read it back."""
+        row = self.raw_read(payload["reference"])
+        self.evidence(row)
+        current = self.item(row)
+        if current["state"] not in MOVABLE_STATES:
+            raise JiraRefusal("Jira update applies only to an open issue")
+        fields = {}
+        if payload.get("title") is not None:
+            fields["summary"] = payload["title"]
+        if payload.get("body") is not None:
+            # Keep the correlation marker, so find still matches an issue ai-dlc created.
+            marker = row["properties"].get("ai-dlc", {}).get("correlation")
+            fields["description"] = adf([payload["body"], marker])
+        if payload.get("labels") is not None:
+            fields["labels"] = list(dict.fromkeys(payload["labels"]))
+        if not fields:
+            raise JiraRefusal("Jira update needs a title, body or labels")
+        meta = self.request("GET", "issue/" + current["id"] + "/editmeta")
+        if not isinstance(meta, dict) or not isinstance(meta.get("fields"), dict):
+            raise JiraRefusal("Jira edit metadata is incomplete")
+        if set(fields) - set(meta["fields"]):
+            raise JiraRefusal("Jira field is not editable on this issue")
+        validate_fields({key: meta["fields"][key] for key in fields}, fields)
+        failure = None
+        try:
+            self.request("PUT", "issue/" + current["id"], body={"fields": fields})
+        except RuntimeError as exc:
+            # Known identity allows one read-back; never repeat the mutation here.
+            failure = exc
+        after = self.raw_read(current["id"])
+        self.evidence(after)
+        stored = after["fields"]
+        expected = {
+            "summary": lambda value: stored.get("summary") == value,
+            "description": lambda value: adf_text(stored.get("description")) == adf_text(value),
+            "labels": lambda value: sorted(stored.get("labels") or []) == sorted(value),
+        }
+        if not all(expected[key](value) for key, value in fields.items()):
+            if failure is not None:
+                raise failure
+            raise JiraUncertain("Jira update read-back does not match; inspect the issue")
+        return self.item(after)
+
+    def query(self, payload):
+        """One bounded page of this project's issues matching text and labels; read-only."""
+
+        def quoted(value):
+            if any(ord(char) < 32 for char in value):
+                raise JiraRefusal("Jira search values cannot hold control characters")
+            return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+        jql = "project = " + self.config["project_id"]
+        if payload.get("text"):
+            jql += " AND text ~ " + quoted(payload["text"])
+        for label in payload.get("labels", []):
+            jql += " AND labels = " + quoted(label)
+        page = self.request(
+            "POST",
+            "search/jql",
+            body={
+                "jql": jql + " ORDER BY updated DESC",
+                "maxResults": payload["limit"],
+                "fields": ["project", "issuetype", "status", "resolution", "summary", "labels"],
+            },
+        )
+        if (
+            not isinstance(page, dict)
+            or not isinstance(page.get("issues"), list)
+            or len(page["issues"]) > payload["limit"]
+            or page.get("warnings")
+            or page.get("warningMessages")
+        ):
+            raise JiraUncertain("Jira search is incomplete")
+        items = []
+        for row in page["issues"]:
+            item = self.item(row)
+            if isinstance(row["fields"].get("summary"), str):
+                item["title"] = row["fields"]["summary"]
+            if payload.get("state") in (None, item["state"]):
+                items.append(item)
+        return {"items": items, "complete": page.get("isLast") is True}
+
+    def comment(self, payload):
+        """Add one plain-text comment once; a repeat by this account returns the first."""
+        current = self.read(payload["reference"])
+        texts = [line.strip() for line in payload["body"].splitlines() if line.strip()]
+        path = "issue/" + current["id"] + "/comment"
+
+        def url(comment_id):
+            return current["url"] + "?focusedCommentId=" + comment_id
+
+        for row in self.pages(path, "comments"):
+            author = row.get("author")
+            if (
+                isinstance(author, dict)
+                and author.get("accountId") == self.account
+                and adf_text(row.get("body")) == texts
+            ):
+                return {"id": str(row["id"]), "url": url(str(row["id"]))}
+        created = self.request("POST", path, body={"body": adf(texts)})
+        comment_id = identity(
+            created.get("id") if isinstance(created, dict) else None, "comment ID", numeric=True
+        )
+        return {"id": comment_id, "url": url(comment_id)}
+
     def transition(self, payload):
         state = payload["state"]
-        if state not in {"in_progress", "closed"}:
+        if state not in TRANSITION_STATES or state not in self.config["statuses"]:
             raise JiraRefusal("Jira transition requires a supported normalized lifecycle state")
+        # The first status ID mapped to a state is where a transition to it lands.
+        target = self.config["statuses"][state][0]
         current = self.read(payload["reference"])
         if current["state"] == state:
             return current
-        if current["state"] not in {"open", "in_progress"}:
+        if current["state"] not in MOVABLE_STATES:
             raise JiraRefusal("Jira terminal or unknown state requires explicit reconciliation")
         response = self.request(
             "GET",
@@ -628,7 +1070,7 @@ class JiraCloudProvider:
                 raise JiraRefusal("Jira transition identity is duplicated")
             ids.add(transition_id)
             if (
-                row["to"].get("id") == self.config["statuses"][state]
+                row["to"].get("id") == target
                 and row.get("isAvailable") is not False
                 and ("id" not in selected or transition_id == selected["id"])
             ):
@@ -693,7 +1135,7 @@ class JiraCloudProvider:
                     path,
                     body={
                         "globalId": global_id,
-                        "object": {"url": payload["url"], "title": "AI-DLC work evidence"},
+                        "object": {"url": payload["url"], "title": "ai-dlc work evidence"},
                     },
                 )
             except RuntimeError:
@@ -711,16 +1153,27 @@ class JiraCloudProvider:
             result = {
                 "schema": 1,
                 "lifecycle": {"in_progress": True, "closed": True},
-                "optional_operations": ["link"],
+                "optional_operations": ["comment", "create_typed", "link", "query", "update"]
+                + (["decide"] if self.config.get("decision") else []),
             }
         else:
-            if operation not in {"create", "find", "read", "transition", "link"}:
+            if operation not in {
+                "create",
+                "decide",
+                "find",
+                "read",
+                "transition",
+                "link",
+                "update",
+                "query",
+                "comment",
+            }:
                 raise JiraRefusal("Unsupported Jira operation")
-            self.identity()
+            self.account = self.identity()
             if operation == "find":
                 result = self.find(payload["correlation"])
             elif operation == "read":
-                result = self.read(payload["reference"])
+                result = self.described(payload["reference"])
             else:
                 result = getattr(self, operation)(payload)
         return validate_response(operation, result)

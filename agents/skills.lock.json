@@ -2,29 +2,29 @@
   "package": "ai-dlc",
   "schema": 1,
   "skills": {
-    "day-end": {
-      "path": "skills/day-end/SKILL.md",
-      "sha256": "1580b5be8ecfdeb4a3f52e3d73bbf747dc10b3bf0ca57a81727934096431f0ab"
+    "capture": {
+      "path": "skills/capture/SKILL.md",
+      "sha256": "c2a9fd9a0384908fe8c366ed8a5afb551b07144e25669950028ebfab77cc18ac"
     },
-    "day-start": {
-      "path": "skills/day-start/SKILL.md",
-      "sha256": "61f3338c54a4aef5e08229784e5756ed712124932acaf691fdc4941f7409659c"
+    "daily-note": {
+      "path": "skills/daily-note/SKILL.md",
+      "sha256": "16a758451bcafa4c883d2e3a6dc67e0411bb4363ca7d1554c796da9295dfc188"
     },
     "design-brief": {
       "path": "skills/design-brief/SKILL.md",
-      "sha256": "5b9cc5c5d40378b273369c62b51b4ba10475a65c0dd91d799cd29df2a7c8ec58"
+      "sha256": "e9b39f424c5519b034a243c269e94bfd13a9a66834a1cbe0ba20e2066b8a18e5"
     },
     "design-evaluate": {
       "path": "skills/design-evaluate/SKILL.md",
-      "sha256": "41084df0a78a63e3742ee089acf167c019aad3a13b96a78995620dfd90e661e6"
+      "sha256": "d6892ed5e426f8bbf0df4bba1bff09bbc602e2136d21a9369957eb47dbdaa26a"
     },
     "discovery": {
       "path": "skills/discovery/SKILL.md",
-      "sha256": "74d0a76012649f919770e37fa464d436a0ce8c7501ec011182a29d4ae14d2904"
+      "sha256": "7460a3fa47474f28f2224eaea675438ba7cef08463d53bcf55d1a911e59ee2a2"
     },
     "document-organize": {
       "path": "skills/document-organize/SKILL.md",
-      "sha256": "2d5dfa8013f8ae1fafd5cb3ec4a78295e3dc9fad976e36fefbb2735d128d20cc"
+      "sha256": "85353fd4bf2dc1f2ba4f3f7b6896093f38cc4b09d8ed2dacf950b10e568c7ead"
     },
     "document-review": {
       "path": "skills/document-review/SKILL.md",
@@ -32,23 +32,15 @@
     },
     "handoff": {
       "path": "skills/handoff/SKILL.md",
-      "sha256": "07efbf6239a14af8b519f11a4f602555fcdc1b5b6fffaafd6ac838cd7898d2d2"
-    },
-    "needs-spec": {
-      "path": "skills/needs-spec/SKILL.md",
-      "sha256": "573d9e79cbc1b15e911a5dffdd61bcf2eaf1d089f491b2445d45b77d53bbb2f2"
+      "sha256": "47813221a030ff1d19642b9e6ebf234ded18fd128fef857badd4b77612529ecd"
     },
     "prd-draft": {
       "path": "skills/prd-draft/SKILL.md",
-      "sha256": "e6d457ee65f4d7dd184bef4fc8285253951098484fba9bb3cedbe1512729dc0e"
-    },
-    "review-inbox": {
-      "path": "skills/review-inbox/SKILL.md",
-      "sha256": "8b58913b870212b4b04b14d921efb72ed92007cec043513eb3baef36e907c846"
+      "sha256": "046b82e994b36b2202f7772aafc93557b903d2b541e69a62414d9b5a0b5d75fc"
     },
     "spec-from-prd": {
       "path": "skills/spec-from-prd/SKILL.md",
-      "sha256": "68fa18a6e5fd7fdceaedd74f09c2e26e66ffad8c1d9121525a4d727df8bbb441"
+      "sha256": "8a8c7ab539c5bc2971d414244addf9079bef765637a0877e589bc494afa8cf64"
     }
   },
   "version": "0.4.0"

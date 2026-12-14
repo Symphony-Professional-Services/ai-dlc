@@ -9,6 +9,64 @@ owner = "repository-maintainers"
 status = "active"
 
 [[documents]]
+id = "decision-0001-refocus"
+path = "docs/decisions/0001-refocus-ai-dlc.md"
+kind = "decision"
+owner = "repository-maintainers"
+status = "active"
+
+[[documents]]
+id = "decision-0002-jira-tracker-traces"
+path = "docs/decisions/0002-jira-work-tracker-and-trace-correlation.md"
+kind = "decision"
+owner = "repository-maintainers"
+status = "active"
+
+[[documents]]
+id = "decision-0003-second-brain"
+path = "docs/decisions/0003-second-brain-capture-and-publish.md"
+kind = "decision"
+owner = "repository-maintainers"
+status = "active"
+
+[[documents]]
+id = "decision-0004-knowledge-system"
+path = "docs/decisions/0004-knowledge-system-scope.md"
+kind = "decision"
+owner = "repository-maintainers"
+status = "active"
+
+[[documents]]
+id = "decision-0005-knowledge-migration"
+path = "docs/decisions/0005-migrate-knowledge-notes-to-records.md"
+kind = "decision"
+owner = "repository-maintainers"
+status = "active"
+
+[[documents]]
+id = "decision-0006-customer-boundary"
+path = "docs/decisions/0006-customer-boundary-and-promotion.md"
+kind = "decision"
+owner = "repository-maintainers"
+status = "active"
+
+[[documents]]
+id = "decision-0007-customer-repositories"
+path = "docs/decisions/0007-customer-knowledge-repositories.md"
+kind = "decision"
+owner = "repository-maintainers"
+status = "active"
+
+[[documents]]
+id = "runbook-customer-knowledge"
+path = "docs/runbooks/customer-knowledge.md"
+kind = "runbook"
+owner = "repository-maintainers"
+status = "active"
+code_paths = ["src/ai_dlc/documentation/knowledge_customer.py"]
+verification_paths = ["tests/test_knowledge_customer.py"]
+
+[[documents]]
 id = "architecture"
 path = "docs/architecture.md"
 kind = "architecture"
@@ -19,6 +77,19 @@ code_paths = [
     "src/ai_dlc/**/*.py",
     "scripts/*.py",
     "pyproject.toml",
+    "plugins/ai-dlc-workflow/**",
+]
+verification_paths = [
+    "tests/test_cli_entrypoint.py",
+    "tests/test_consumer_onboarding.py",
+    "tests/test_consumer_onboarding_cli.py",
+    "tests/test_environment_report*.py",
+    "tests/test_tracker_boundary.py",
+]
+requirements = [
+    "openspec/specs/consumer-onboarding/spec.md",
+    "openspec/specs/effective-environment-report/spec.md",
+    "openspec/specs/tracker-adapter-boundary/spec.md",
 ]
 
 [[documents]]
@@ -27,6 +98,29 @@ path = "docs/design/project-documentation.md"
 kind = "reference"
 owner = "repository-maintainers"
 status = "draft"
+code_paths = [
+    "src/ai_dlc/documentation/catalog.py",
+    "src/ai_dlc/documentation/decisions.py",
+    "scripts/site_config.py",
+    "agents/templates/adr.md",
+    "project-templates/project/docs/decisions/README.md",
+]
+verification_paths = ["tests/test_decisions.py"]
+requirements = ["openspec/specs/decision-records/spec.md"]
+
+[[documents]]
+id = "meeting-transcripts"
+path = "docs/design/meeting-transcripts.md"
+kind = "reference"
+owner = "repository-maintainers"
+status = "draft"
+code_paths = [
+    "src/ai_dlc/documentation/knowledge_transcripts.py",
+    "src/ai_dlc/providers/transcripts_common.py",
+    "src/ai_dlc/providers/zoom.py",
+    "src/ai_dlc/providers/google_meet.py",
+]
+verification_paths = ["tests/test_transcripts.py"]
 
 [[documents]]
 id = "local-shared-knowledge"
@@ -39,6 +133,16 @@ code_paths = [
     "src/ai_dlc/documentation/vault_mount.py",
     "src/ai_dlc/documentation/knowledge.py",
     "src/ai_dlc/documentation/learnings.py",
+    "src/ai_dlc/documentation/knowledge_notes.py",
+    "contracts/knowledge-note.schema.json",
+    "src/ai_dlc/documentation/knowledge_records.py",
+    "src/ai_dlc/documentation/knowledge_bundle.py",
+    ".github/workflows/knowledge-merge.yml",
+    "contracts/knowledge-record.schema.json",
+    "contracts/knowledge-record.versions.toml",
+    "src/ai_dlc/documentation/knowledge_check.py",
+    "src/ai_dlc/documentation/knowledge_render.py",
+    "src/ai_dlc/providers/confluence_cloud.py",
     "src/ai_dlc/harness/friction.py",
     "src/ai_dlc/documentation/workspace_diagnostics.py",
 ]
@@ -47,6 +151,11 @@ verification_paths = [
     "tests/test_vault_mount.py",
     "tests/test_knowledge.py",
     "tests/test_session_learnings.py",
+    "tests/test_knowledge_notes.py",
+    "tests/test_knowledge_records.py",
+    "tests/test_knowledge_bundle.py",
+    "tests/test_knowledge_check.py",
+    "tests/test_knowledge_render.py",
     "tests/test_workspace_diagnostics.py",
 ]
 requirements = ["openspec/specs/obsidian-vault-linking/spec.md", "openspec/specs/session-learnings/spec.md"]
@@ -57,9 +166,27 @@ path = "docs/release-verification.md"
 kind = "runbook"
 owner = "repository-maintainers"
 status = "active"
-code_paths = [".github/workflows/release.yml", "scripts/release_manifest.py"]
-verification_paths = ["tests/test_release_manifest.py", "tests/test_release_workflow.py"]
-requirements = ["openspec/specs/release-publication/spec.md"]
+code_paths = [
+    ".github/workflows/release.yml",
+    ".github/workflows/verify.yml",
+    "scripts/release_manifest.py",
+    "src/ai_dlc/cli.py",
+    "src/ai_dlc/setup/onboarding.py",
+    "src/ai_dlc/environment/report*.py",
+    "src/ai_dlc/environment/version_probes.py",
+]
+verification_paths = [
+    "tests/test_release_manifest.py",
+    "tests/test_release_workflow.py",
+    "tests/test_consumer_onboarding.py",
+    "tests/test_consumer_onboarding_cli.py",
+    "tests/test_environment_report*.py",
+]
+requirements = [
+    "openspec/specs/release-publication/spec.md",
+    "openspec/specs/consumer-onboarding/spec.md",
+    "openspec/specs/effective-environment-report/spec.md",
+]
 
 [[documents]]
 id = "roadmap"
@@ -136,35 +263,35 @@ path = "docs/workflows/tool-map.md"
 kind = "reference"
 owner = "repository-maintainers"
 status = "active"
-code_paths = [
+code_paths = ["src/ai_dlc/work/workflow.py", "src/ai_dlc/work/merge_checkout.py", "src/ai_dlc/providers/openspec.py",
     "src/ai_dlc/mcp_server.py",
     "src/ai_dlc/cli.py",
+    "src/ai_dlc/setup/onboarding.py",
+    "src/ai_dlc/environment/report*.py",
+    "src/ai_dlc/environment/version_probes.py",
+    "src/ai_dlc/config.py",
+    "src/ai_dlc/harness/hooks.py",
+    "src/ai_dlc/harness/agents.py",
+]
+verification_paths = ["tests/test_merge_checkout.py", "tests/test_finish_merged_checkout.py", "tests/test_cli.py", "tests/test_workflow.py",
+    "tests/test_consumer_onboarding.py",
+    "tests/test_consumer_onboarding_cli.py",
+    "tests/test_environment_report*.py",
+    "tests/test_config.py",
+    "tests/test_hooks.py",
+    "tests/test_rendering.py",
+    "tests/test_team_sources.py",
+    "tests/test_agents_phases.py",
+]
+requirements = ["openspec/specs/spec-delivery-traceability/spec.md",
+    "openspec/specs/consumer-onboarding/spec.md",
+    "openspec/specs/effective-environment-report/spec.md",
+    "openspec/specs/native-work-harnesses/spec.md",
 ]
 
 [[documents]]
 id = "repo-archive-README"
 path = "docs/archive/README.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "archived"
-
-[[documents]]
-id = "repo-archive-legacy-phase-1-rust"
-path = "docs/archive/legacy/phase-1-rust.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "archived"
-
-[[documents]]
-id = "repo-archive-legacy-restructure-plan"
-path = "docs/archive/legacy/restructure-plan.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "archived"
-
-[[documents]]
-id = "repo-archive-legacy-rust-evolution-plan"
-path = "docs/archive/legacy/rust-evolution-plan.md"
 kind = "reference"
 owner = "repository-maintainers"
 status = "archived"
@@ -268,48 +395,6 @@ owner = "repository-maintainers"
 status = "archived"
 
 [[documents]]
-id = "repo-archive-research-awesome_claude_framework"
-path = "docs/archive/research/awesome_claude_framework.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "archived"
-
-[[documents]]
-id = "repo-archive-research-claude_architecture"
-path = "docs/archive/research/claude_architecture.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "archived"
-
-[[documents]]
-id = "repo-archive-research-claude_components_workflow_analysis"
-path = "docs/archive/research/claude_components_workflow_analysis.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "archived"
-
-[[documents]]
-id = "repo-archive-research-jinja2_template_generation"
-path = "docs/archive/research/jinja2_template_generation.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "archived"
-
-[[documents]]
-id = "repo-archive-research-repository_command_workflow_analysis"
-path = "docs/archive/research/repository_command_workflow_analysis.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "archived"
-
-[[documents]]
-id = "repo-archive-research-super_claude_framework"
-path = "docs/archive/research/super_claude_framework.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "archived"
-
-[[documents]]
 id = "repo-design-design-pm"
 path = "docs/design/design-pm.md"
 kind = "reference"
@@ -329,6 +414,14 @@ path = "docs/design/jira-cloud.md"
 kind = "reference"
 owner = "repository-maintainers"
 status = "draft"
+
+[[documents]]
+id = "repo-design-session-join-key"
+path = "docs/design/session-join-key.md"
+kind = "reference"
+owner = "repository-maintainers"
+status = "active"
+code_paths = ["src/ai_dlc/work/session_key.py", "src/ai_dlc/work/commit_hook.py"]
 
 [[documents]]
 id = "repo-design-native-tool-composition"
@@ -364,6 +457,9 @@ path = "docs/development-workflow.md"
 kind = "reference"
 owner = "repository-maintainers"
 status = "draft"
+code_paths = ["src/ai_dlc/work/workflow.py", "src/ai_dlc/work/merge_checkout.py", "src/ai_dlc/providers/openspec.py", "src/ai_dlc/setup/project.py", "src/ai_dlc/setup/commands.py", "src/ai_dlc/cli.py", "project-templates/project/ai-dlc.toml.jinja", "project-templates/project/scripts/check_tests.py", "project-templates/project/tests/test_main.py", "agents/skills/spec-from-prd/SKILL.md", "agents/skills.lock.json", ".ai-dlc/agent-ownership.json", "agents/templates/delivery-slice.md", "project-templates/project/docs/templates/delivery-slice.md", "project-templates/project/AI-DLC.md", "project-templates/project/docs/development-workflow.md.jinja", "src/ai_dlc/config.py", "src/ai_dlc/harness/hooks.py", "src/ai_dlc/harness/agents.py"]
+verification_paths = ["tests/test_merge_checkout.py", "tests/test_finish_merged_checkout.py", "tests/test_cli.py", "tests/test_workflow.py", "tests/test_checks.py", "tests/test_project.py", "tests/test_templates.py", "tests/test_config.py", "tests/test_hooks.py", "tests/test_rendering.py", "tests/test_team_sources.py", "tests/test_agents_phases.py"]
+requirements = ["openspec/specs/spec-delivery-traceability/spec.md", "openspec/specs/portable-development/spec.md", "openspec/specs/native-work-harnesses/spec.md"]
 
 [[documents]]
 id = "repo-github-ticket-setup"
@@ -378,6 +474,21 @@ path = "docs/index.md"
 kind = "reference"
 owner = "repository-maintainers"
 status = "draft"
+
+[[documents]]
+id = "repo-terms"
+path = "docs/design/terms.md"
+kind = "reference"
+owner = "repository-maintainers"
+status = "active"
+
+[[documents]]
+id = "workflow-plugin-harness"
+path = "docs/workflows/workflow-plugin-harness.md"
+kind = "runbook"
+owner = "repository-maintainers"
+status = "active"
+code_paths = ["plugins/ai-dlc-workflow/README.md", "scripts/publish_workflow_plugin.py"]
 
 [[documents]]
 id = "repo-migration"
@@ -452,13 +563,6 @@ status = "archived"
 [[documents]]
 id = "repo-verification-design-pm-with-assets-output"
 path = "docs/verification/design-pm/with-assets-output.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "archived"
-
-[[documents]]
-id = "repo-verification-design-pm-evaluation"
-path = "docs/verification/design-pm-evaluation.md"
 kind = "reference"
 owner = "repository-maintainers"
 status = "archived"
@@ -556,13 +660,6 @@ status = "archived"
 [[documents]]
 id = "repo-verification-portable-workflow-bundle-import-repair"
 path = "docs/verification/portable-workflow-bundle-import-repair.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "archived"
-
-[[documents]]
-id = "repo-verification-product-delivery-evaluation"
-path = "docs/verification/product-delivery-evaluation.md"
 kind = "reference"
 owner = "repository-maintainers"
 status = "archived"
@@ -700,6 +797,10 @@ kind = "reference"
 owner = "repository-maintainers"
 status = "draft"
 
+code_paths = ["agents/skills/spec-from-prd/SKILL.md", "agents/templates/delivery-slice.md", "project-templates/project/docs/workflows/brownfield.md"]
+verification_paths = ["tests/test_templates.py", "tests/test_checks.py"]
+requirements = ["openspec/specs/portable-development/spec.md"]
+
 [[documents]]
 id = "repo-workflows-design-to-implementation"
 path = "docs/workflows/design-to-implementation.md"
@@ -709,11 +810,62 @@ status = "draft"
 
 code_paths = [
     "src/ai_dlc/harness/design_capture.py",
+    "project-templates/project/ai-dlc.toml.jinja",
     "project-templates/project/playwright.config.ts",
     "project-templates/project/tests/e2e/*.ts",
 ]
 verification_paths = ["tests/test_frontend.py"]
 requirements = ["openspec/specs/frontend-capability-pack/spec.md"]
+
+[[documents]]
+id = "repo-workflows-get-started"
+path = "docs/workflows/get-started.md"
+kind = "reference"
+owner = "repository-maintainers"
+status = "draft"
+code_paths = ["scripts/bootstrap.sh", "docs/assets/front/build.py", "docs/assets/front/demo_provider.py", "scripts/docs_site_links.py", "mkdocs.yml"]
+verification_paths = ["tests/test_front_page.py"]
+
+[[documents]]
+id = "repo-workflows-configure"
+path = "docs/workflows/configure.md"
+kind = "reference"
+owner = "repository-maintainers"
+status = "draft"
+code_paths = ["project-templates/project/ai-dlc.toml.jinja", "src/ai_dlc/providers/github_projects.py", "src/ai_dlc/environment/enrollment.py", "src/ai_dlc/environment/team_sources.py"]
+
+[[documents]]
+id = "repo-workflows-workflow-plugin"
+path = "docs/workflows/workflow-plugin.md"
+kind = "reference"
+owner = "repository-maintainers"
+status = "draft"
+code_paths = ["plugins/ai-dlc-workflow/**", "scripts/build_workflow_plugin.py", "scripts/publish_workflow_plugin.py"]
+
+[[documents]]
+id = "repo-workflows-examples"
+path = "docs/workflows/examples.md"
+kind = "reference"
+owner = "repository-maintainers"
+status = "draft"
+code_paths = ["src/ai_dlc/work/**", "src/ai_dlc/documentation/fde.py"]
+
+[[documents]]
+id = "repo-workflows-how-it-fits"
+path = "docs/workflows/how-it-fits.md"
+kind = "reference"
+owner = "repository-maintainers"
+status = "draft"
+code_paths = ["src/ai_dlc/mcp_server.py", "src/ai_dlc/providers/**"]
+
+[[documents]]
+id = "repo-workflows-behavior-check"
+path = "docs/workflows/behavior-check.md"
+kind = "reference"
+owner = "repository-maintainers"
+status = "draft"
+code_paths = ["agents/skills/spec-from-prd/SKILL.md", "agents/templates/delivery-slice.md"]
+verification_paths = ["tests/test_checks.py"]
 
 [[documents]]
 id = "repo-workflows-greenfield"
@@ -731,6 +883,21 @@ path = "docs/workflows/work-computer-setup.md"
 kind = "reference"
 owner = "repository-maintainers"
 status = "draft"
+code_paths = [
+    "src/ai_dlc/cli.py",
+    "src/ai_dlc/setup/onboarding.py",
+    "src/ai_dlc/environment/report*.py",
+    "src/ai_dlc/environment/version_probes.py",
+]
+verification_paths = [
+    "tests/test_consumer_onboarding.py",
+    "tests/test_consumer_onboarding_cli.py",
+    "tests/test_environment_report*.py",
+]
+requirements = [
+    "openspec/specs/consumer-onboarding/spec.md",
+    "openspec/specs/effective-environment-report/spec.md",
+]
 
 [[documents]]
 id = "repo-verification-backend-contracts"
@@ -755,8 +922,26 @@ code_paths = [
     "src/ai_dlc/harness/team_source_render.py",
     "src/ai_dlc/harness/hooks.py",
     "src/ai_dlc/providers/teamai.py",
+    "src/ai_dlc/setup/onboarding.py",
     "profiles/example/ai-dlc-profile.toml",
     "tests/test_team_sources.py",
+]
+verification_paths = [
+    "tests/test_agents_phases.py",
+    "tests/test_rendering.py",
+    "tests/test_team_sources.py",
+    "tests/test_native_harnesses.py",
+    "tests/test_consumer_onboarding.py",
+    "tests/test_consumer_onboarding_cli.py",
+    "tests/test_environment_report*.py",
+    "tests/test_config.py",
+    "tests/test_hooks.py",
+]
+requirements = [
+    "openspec/specs/native-work-harnesses/spec.md",
+    "openspec/specs/team-sources/spec.md",
+    "openspec/specs/consumer-onboarding/spec.md",
+    "openspec/specs/effective-environment-report/spec.md",
 ]
 
 [[documents]]
@@ -784,39 +969,12 @@ code_paths = [
 verification_paths = ["tests/test_release_manifest.py", "tests/test_bootstrap.py", "tests/test_release_workflow.py"]
 
 [[documents]]
-id = "repo-runbooks-linear-setup"
-path = "docs/runbooks/linear-setup.md"
-kind = "runbook"
-owner = "repository-maintainers"
-status = "active"
-
-[[documents]]
 id = "repo-verification-repository-organization"
 path = "docs/verification/repository-organization.md"
 kind = "reference"
 owner = "repository-maintainers"
 status = "active"
 requirements = ["openspec/specs/repository-organization/spec.md"]
-
-[[documents]]
-id = "repo-verification-skill-evaluation"
-path = "docs/verification/skill-evaluation.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "active"
-code_paths = ["scripts/run_skill_evaluation.py", "src/ai_dlc/harness/skill_evaluation.py", "src/ai_dlc/providers/evaluation_api.py", "agents/evaluation.toml", "agents/evaluation-scenarios.json"]
-verification_paths = ["tests/test_skill_evaluation.py"]
-requirements = ["openspec/specs/skill-evaluation/spec.md"]
-
-[[documents]]
-id = "repo-verification-end-to-end-evaluation"
-path = "docs/verification/end-to-end-evaluation.md"
-kind = "reference"
-owner = "repository-maintainers"
-status = "active"
-code_paths = ["src/ai_dlc/verification/evaluation/__init__.py", "src/ai_dlc/verification/evaluation/attempt.py", "src/ai_dlc/verification/evaluation/contracts.py", "src/ai_dlc/verification/evaluation/drivers.py", "src/ai_dlc/verification/evaluation/evaluate.py", "src/ai_dlc/verification/evaluation/image.py", "src/ai_dlc/verification/evaluation/planning.py", "src/ai_dlc/verification/evaluation/report.py", "src/ai_dlc/verification/evaluation/run.py", "evaluations/README.md", "evaluations/suites/smoke.json", "evaluations/profiles/local-deterministic.json"]
-verification_paths = ["tests/test_evaluation_planning.py", "tests/test_evaluation_attempt.py", "tests/test_evaluation_run.py", "tests/test_evaluation_report.py", "tests/test_evaluation_image.py", "tests/test_evaluation_driver.py", "tests/test_evaluation_egress.py"]
-requirements = ["openspec/specs/end-to-end-evaluation/spec.md"]
 
 [[documents]]
 id = "fde-documents"

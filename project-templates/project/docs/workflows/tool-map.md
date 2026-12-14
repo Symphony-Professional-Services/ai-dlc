@@ -1,6 +1,6 @@
 # Workflow tool map
 
-AI-DLC defines stable responsibilities and maps them to providers through
+ai-dlc defines stable responsibilities and maps them to providers through
 `ai-dlc.toml`. Confirm this project's selected roles; omitted capabilities are
 not configured provider choices.
 
@@ -9,12 +9,12 @@ not configured provider choices.
 | Responsibility | Role or service | Default provider | Durable ownership |
 | --- | --- | --- | --- |
 | Formal behavior | `specs` | OpenSpec | Requirements and scenarios |
-| Priority and lifecycle | `tracker` | Linear | Work identity, priority, and status |
+| Priority and lifecycle | `tracker` | GitHub Issues | Work identity, priority, and status |
 | Personal continuity | `knowledge` | Obsidian | Private notes, reflection, and links |
 | Review and merge | `scm` | GitHub | Branch, PR, merged SHA, CI runs, and artifacts |
 | Deployment evidence | `deploy` | None | Environment evidence when configured |
 | Interactive agent | `agent-client` | Claude Code and Codex | Analysis, authoring, and authorized tool use |
-| Workflow enforcement | AI-DLC CLI and selected MCP services | Local services | CLI: validation, machine bindings, reconciliation, receipts, and gates; MCP: reviewed work, doctor, document inspection, and knowledge |
+| Workflow enforcement | ai-dlc CLI and selected MCP services | Local services | CLI: validation, machine bindings, reconciliation, receipts, and gates; MCP: reviewed work, doctor, document inspection, and knowledge |
 | Project lifecycle | Copier | Template service | Answers, source revision, preview, and three-way updates |
 
 The complete publish/start/finish lifecycle requires configured tracker
@@ -39,17 +39,15 @@ establish readiness.
 
 | Stage | Skill |
 | --- | --- |
-| Reconcile current state | `day-start` |
+| Open or close the day | `daily-note` |
 | Clarify an uncertain problem | `discovery` |
 | Preserve product rationale | `prd-draft` |
-| Decide on formal behavior | `needs-spec` |
-| Translate approved behavior | `spec-from-prd` |
-| Triage incoming ideas | `review-inbox` |
+| Decide on and translate behavior | `spec-from-prd` |
+| Capture a meeting or thread | `capture` |
 | Transfer verified context | `handoff` |
-| Close a work period | `day-end` |
 
 Skills provide judgment. Provider instructions define vendor operations.
-AI-DLC services own validation and mutation boundaries; no skill bypasses finish
+ai-dlc services own validation and mutation boundaries; no skill bypasses finish
 gates or extends user authorization.
 
 ## Portable enrollment boundary
@@ -68,8 +66,16 @@ enrollment lifecycle. Local CLI and MCP execution are current; hosted or cloud
 execution is a later qualification target. Obsidian project portals are the default machine-local canonical file links; explicit mount mode exposes existing canonical directories from a stable checkout. Neither mode synchronizes document bodies. Provider discovery remains separately scoped.
 
 Machine enrollment mutations are CLI-only in this cycle. MCP exposes
-`work_context`, `work_publish`, `work_start`, `work_status`, `work_link`, `work_finish`,
-`doctor`, `project_docs_check`, `knowledge_find`, `knowledge_append`, and `knowledge_note`,
+`work_context`, `work_new`, `work_review`, `work_publish`, `work_start`, `work_status`,
+`work_show` (resolves a session join key), `work_link`, `work_pr`, `work_archive`, `work_finish`,
+`doctor`, `project_docs_check`, `knowledge_find`, `knowledge_append`, `knowledge_note`,
+`knowledge_check` (validates a knowledge-records directory), `knowledge_index`,
+`knowledge_number_plan`, `knowledge_render` (the wiki's only writer), `knowledge_why`,
+`knowledge_stats` (read-only outcome numbers),
+`knowledge_pull_transcripts` (the transcripts role's caller),
+`knowledge_search`, `knowledge_get`, `knowledge_propose`, `knowledge_template`,
+`tracker_get`, `tracker_search`, `tracker_create`, `tracker_create_decision`, `tracker_update` and
+`tracker_comment` (role-level; they refuse `exec:agent` and never change status),
 plus the documentation and workspace tools below; it does
 not expose machine enrollment mutation. These MCP identifiers differ from the
 space-separated CLI commands, such as `ai-dlc work publish` and `ai-dlc
@@ -80,10 +86,10 @@ knowledge append`.
 | Area | Interfaces |
 | --- | --- |
 | Readiness and context | `ai-dlc doctor`, `ai-dlc next`, `ai-dlc context` |
-| Project lifecycle | `ai-dlc project init`, `ai-dlc project adopt`, `ai-dlc project sync`, `ai-dlc project setup`, `ai-dlc project check --required`, `ai-dlc project rebind` |
+| Project lifecycle | `ai-dlc project init`, `ai-dlc project adopt`, `ai-dlc project sync`, `ai-dlc project setup`, `ai-dlc project check --check ID`, `ai-dlc project check --required`, `ai-dlc project rebind` |
 | Agent configuration | `ai-dlc agents render` |
-| Local work drafting | `ai-dlc work new WORK_ID [--from-issue REF]` creates an unreviewed record without publication or mutation state |
-| Work and traceability | `ai-dlc work publish`, `ai-dlc work link`, `ai-dlc work start`, `ai-dlc work finish` |
+| Local work drafting | `ai-dlc work new WORK_ID [--from-issue REF]` creates an unreviewed record without publication or mutation state; `ai-dlc work review WORK_ID` validates it and records the reviewer |
+| Work and traceability | `ai-dlc work publish`, `ai-dlc work link`, `ai-dlc work start`, `ai-dlc work finish` (explicit `--at-merge` for owned exact-merge checkout) |
 | Local work inspection | `ai-dlc work status` reads the local record and specification state without querying the tracker |
 | Specification finalization | `ai-dlc work archive` finalizes the owned OpenSpec change, repoints the record and commits affected files before merge |
 | Provider verification | `ai-dlc provider list`, `ai-dlc provider test` |
@@ -91,7 +97,6 @@ knowledge append`.
 | Personal knowledge | `ai-dlc knowledge find`, `ai-dlc knowledge note`, `ai-dlc knowledge append` |
 | Profiles and machine setup | `ai-dlc profile show`, `ai-dlc profile migrate`, `ai-dlc profile capture`; `ai-dlc setup plan`, `ai-dlc setup apply` |
 | Agent-native access | `ai-dlc mcp serve` — reviewed work, read-only doctor/document inspection, and selected knowledge services; machine enrollment mutation remains CLI-only |
-| Engine evaluation (maintainers) | `ai-dlc eval plan SUITE --profile PROFILE`, `ai-dlc eval run SUITE --profile PROFILE --out DIR`, `ai-dlc eval report DIR`, `ai-dlc eval image --base IMAGE` | `plan` validates a suite and execution profile offline and prints the scenario, arm and attempt matrix. `run` executes each attempt in an isolated, network-less container, grades hidden acceptance tests in a separate container and retains inputs and evidence; it needs Docker and locally present pinned images, and never pulls. `image` builds the treatment arm's candidate image from this checkout's wheel and locked, hash-pinned constraints on top of the baseline image; it needs uv, Docker and a package index. `report` rebuilds `report.json`, JUnit and a failure timeline from a run directory alone, and marks changed, missing or truncated evidence as incomplete |
 | Legacy compatibility | `ai-dlc scaffold` |
 
 The local MCP server exposes only the reviewed services listed above; machine

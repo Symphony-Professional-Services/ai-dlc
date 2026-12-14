@@ -1,0 +1,29 @@
+{
+  "additionalProperties": false,
+  "description": "One knowledge record by id or alias.",
+  "properties": {
+    "id": {
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "project": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "customer project the caller works in; boundary: customer records of other projects are never returned",
+      "title": "Project"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "title": "RecordGet",
+  "type": "object"
+}

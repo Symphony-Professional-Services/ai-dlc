@@ -23,6 +23,8 @@ _exclude:
   - "{% if 'scm' not in capabilities %}.github{% endif %}"
   - "{% if not initialize or preset != 'python' %}pyproject.toml{% endif %}"
   - "{% if not initialize or preset != 'python' %}src/main.py{% endif %}"
+  - "{% if not initialize or preset != 'python' %}scripts/check_tests.py{% endif %}"
+  - "{% if not initialize or preset != 'python' %}tests/test_main.py{% endif %}"
   - "{% if not initialize or preset != 'node' %}package.json{% endif %}"
   - "{% if not initialize or preset != 'node' %}src/index.js{% endif %}"
   - "{% if not initialize or preset != 'rust' %}Cargo.toml{% endif %}"
@@ -30,11 +32,11 @@ _exclude:
 
 tracker:
   type: str
-  default: linear
+  default: github-issues
 # CLI validates trusted definitions; persisted answers retain the selected kind.
 tracker_settings:
   type: yaml
-  default: "{{ {'token_env': 'LINEAR_API_KEY'} if tracker == 'linear' else {'kind': tracker} }}"
+  default: "{{ {'kind': tracker} }}"
 knowledge:
   type: str
   default: obsidian

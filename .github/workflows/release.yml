@@ -39,6 +39,11 @@ jobs:
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Take the release notes from the tag's CHANGELOG.md section
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          mkdir -p dist
+          uv run --locked --no-sync python scripts/collect_changes.py --release-notes "${{ steps.version.outputs.version }}" --repo "${{ github.repository }}" --ref "${{ github.ref_name }}" > dist/release-notes.md
       - run: ai-dlc project check --required --target github-actions
       - run: uv build
       - run: uv export --locked --no-dev --no-emit-project --format requirements-txt --output-file dist/requirements.txt
@@ -48,9 +53,8 @@ jobs:
           uv pip install --python /tmp/ai-dlc-wheel/bin/python --require-hashes -r dist/requirements.txt
           uv pip install --python /tmp/ai-dlc-wheel/bin/python --no-deps dist/*.whl
           /tmp/ai-dlc-wheel/bin/ai-dlc --help
-          mkdir /tmp/ai-dlc-scaffold
-          cd /tmp/ai-dlc-scaffold
-          /tmp/ai-dlc-wheel/bin/ai-dlc-cli scaffold --all
+          /tmp/ai-dlc-wheel/bin/ai-dlc-cli project init /tmp/ai-dlc-init
+          test -f /tmp/ai-dlc-init/ai-dlc.toml
       - name: Prepare the hash-bound bootstrap manifest
         env:
           ARTIFACT_BASE_URL: ${{ github.event_name == 'push' && github.ref_type == 'tag' && format('https://github.com/{0}/releases/download/{1}', github.repository, github.ref_name) || inputs.artifact_base_url }}
@@ -84,8 +88,8 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" \
             --repo "${{ github.repository }}" \
-            --title "AI-DLC ${{ github.ref_name }}" \
-            --notes "Hash-bound bootstrap release. Install with the runbook in docs/runbooks/release-publication.md; verify assets against SHA256SUMS." \
+            --title "ai-dlc ${{ github.ref_name }}" \
+            --notes-file dist/release-notes.md \
             --verify-tag \
             dist/ai_dlc-${{ needs.package.outputs.version }}-py3-none-any.whl \
             dist/ai_dlc-${{ needs.package.outputs.version }}.tar.gz \

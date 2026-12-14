@@ -38,16 +38,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -116,16 +130,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -236,16 +264,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -315,9 +357,155 @@
         "type": "object"
       }
     },
-    "create": {
+    "comment": {
       "payload": {
         "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "Plain text; each non-blank line is one paragraph.",
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "operation_id": {
+            "minLength": 1,
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "reference": {
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "body",
+          "operation_id"
+        ],
+        "title": "Comment",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "url": {
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url"
+        ],
+        "title": "CommentResult",
+        "type": "object"
+      }
+    },
+    "create": {
+      "payload": {
+        "$defs": {
+          "IssueLink": {
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "description": "The item this one links to, outward.",
+                "minLength": 1,
+                "title": "Target",
+                "type": "string"
+              },
+              "type": {
+                "description": "Link type name, e.g. Blocks.",
+                "minLength": 1,
+                "title": "Type",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "target"
+            ],
+            "title": "IssueLink",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "File an item once by correlation.\n\n``issue_type``, ``fields``, ``parent`` and ``links`` need a provider that lists\n``create_typed`` among its optional operations; callers refuse them otherwise.",
         "properties": {
           "body": {
             "default": "",
@@ -329,10 +517,75 @@
             "title": "Correlation",
             "type": "string"
           },
+          "fields": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "description": "Custom field ID to a plain value: text, a number, a date (YYYY-MM-DD) or the name of an allowed option.",
+            "title": "Fields",
+            "type": "object"
+          },
+          "issue_type": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Native type ID; default: the configured type.",
+            "title": "Issue Type"
+          },
+          "labels": {
+            "description": "Native tracker labels to set. A provider that cannot write labels does not list update among its optional operations, and callers refuse labels before writing.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "links": {
+            "description": "Issue links made from the new item, read back.",
+            "items": {
+              "$ref": "#/$defs/IssueLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
           "operation_id": {
             "minLength": 1,
             "title": "Operation Id",
             "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Parent item (an epic).",
+            "title": "Parent"
           },
           "title": {
             "minLength": 1,
@@ -357,16 +610,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -412,6 +679,7 @@
             "type": "string"
           },
           "state": {
+            "description": "Normalized state: open, in_progress, in_review, needs_decision, closed, cancelled or unknown.",
             "minLength": 1,
             "title": "State",
             "type": "string"
@@ -468,16 +736,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -546,6 +828,271 @@
         "type": "object"
       }
     },
+    "decide": {
+      "payload": {
+        "$defs": {
+          "IssueLink": {
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "description": "The item this one links to, outward.",
+                "minLength": 1,
+                "title": "Target",
+                "type": "string"
+              },
+              "type": {
+                "description": "Link type name, e.g. Blocks.",
+                "minLength": 1,
+                "title": "Type",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "target"
+            ],
+            "title": "IssueLink",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "File a decision for a person that blocks one open work item (``blocks``).\n\nA provider that offers it lists ``decide`` among its optional operations. A repeat\nwith the same correlation returns the first decision and keeps one blocking link.",
+        "properties": {
+          "blocks": {
+            "description": "The work item this decision blocks.",
+            "minLength": 1,
+            "title": "Blocks",
+            "type": "string"
+          },
+          "body": {
+            "default": "",
+            "title": "Body",
+            "type": "string"
+          },
+          "correlation": {
+            "minLength": 1,
+            "title": "Correlation",
+            "type": "string"
+          },
+          "default": {
+            "description": "What happens if nobody answers by due.",
+            "minLength": 1,
+            "title": "Default",
+            "type": "string"
+          },
+          "due": {
+            "description": "ISO date.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Due",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "description": "Custom field ID to a plain value: text, a number, a date (YYYY-MM-DD) or the name of an allowed option.",
+            "title": "Fields",
+            "type": "object"
+          },
+          "issue_type": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Native type ID; default: the configured type.",
+            "title": "Issue Type"
+          },
+          "labels": {
+            "description": "Native tracker labels to set. A provider that cannot write labels does not list update among its optional operations, and callers refuse labels before writing.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "links": {
+            "description": "Issue links made from the new item, read back.",
+            "items": {
+              "$ref": "#/$defs/IssueLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "operation_id": {
+            "minLength": 1,
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 2,
+            "title": "Options",
+            "type": "array"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Parent item (an epic).",
+            "title": "Parent"
+          },
+          "recommendation": {
+            "minLength": 1,
+            "title": "Recommendation",
+            "type": "string"
+          },
+          "scope": {
+            "minLength": 1,
+            "title": "Scope",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "correlation",
+          "operation_id",
+          "blocks",
+          "options",
+          "recommendation",
+          "default",
+          "scope",
+          "due"
+        ],
+        "title": "Decide",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "description": "Normalized state: open, in_progress, in_review, needs_decision, closed, cancelled or unknown.",
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          },
+          "url": {
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "state"
+        ],
+        "title": "Item",
+        "type": "object"
+      }
+    },
     "deployment": {
       "payload": {
         "additionalProperties": false,
@@ -571,16 +1118,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -650,6 +1211,188 @@
         "type": "object"
       }
     },
+    "fetch": {
+      "payload": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "the provider's transcript id",
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "TranscriptRef",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "$defs": {
+          "Utterance": {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "description": "HH:MM:SS offset",
+                "pattern": "^[0-9]{1,3}:[0-5][0-9]:[0-5][0-9]$",
+                "title": "At",
+                "type": "string"
+              },
+              "speaker": {
+                "minLength": 1,
+                "title": "Speaker",
+                "type": "string"
+              },
+              "text": {
+                "minLength": 1,
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "speaker",
+              "at",
+              "text"
+            ],
+            "title": "Utterance",
+            "type": "object"
+          }
+        },
+        "additionalProperties": true,
+        "properties": {
+          "emails": {
+            "description": "routing only; never stored",
+            "items": {
+              "type": "string"
+            },
+            "title": "Emails",
+            "type": "array"
+          },
+          "id": {
+            "description": "stable per provider; capture is idempotent by it",
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "participants": {
+            "description": "display names",
+            "items": {
+              "type": "string"
+            },
+            "title": "Participants",
+            "type": "array"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/$defs/Utterance"
+            },
+            "minItems": 1,
+            "title": "Segments",
+            "type": "array"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "start",
+          "segments"
+        ],
+        "title": "Transcript",
+        "type": "object"
+      }
+    },
     "find": {
       "payload": {
         "additionalProperties": false,
@@ -675,16 +1418,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -732,6 +1489,7 @@
                 "type": "string"
               },
               "state": {
+                "description": "Normalized state: open, in_progress, in_review, needs_decision, closed, cancelled or unknown.",
                 "minLength": 1,
                 "title": "State",
                 "type": "string"
@@ -764,6 +1522,313 @@
           "items"
         ],
         "title": "Found",
+        "type": "object"
+      }
+    },
+    "get": {
+      "payload": {
+        "additionalProperties": false,
+        "description": "One knowledge record by id or alias.",
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "customer project the caller works in; boundary: customer records of other projects are never returned",
+            "title": "Project"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "RecordGet",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "additionalProperties": true,
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "header": {
+            "additionalProperties": true,
+            "title": "Header",
+            "type": "object"
+          },
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "header",
+          "body"
+        ],
+        "title": "RecordResult",
+        "type": "object"
+      }
+    },
+    "get_page_by_key": {
+      "payload": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "PageKey",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "$defs": {
+          "Page": {
+            "additionalProperties": true,
+            "description": "A page's metadata. The wiki role never returns a page body.",
+            "properties": {
+              "key": {
+                "minLength": 1,
+                "title": "Key",
+                "type": "string"
+              },
+              "labels": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Labels",
+                "type": "array"
+              },
+              "page_id": {
+                "minLength": 1,
+                "title": "Page Id",
+                "type": "string"
+              },
+              "properties": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Properties",
+                "type": "object"
+              },
+              "rendered_version": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "the version the last upsert wrote; differs after a hand edit",
+                "title": "Rendered Version"
+              },
+              "title": {
+                "minLength": 1,
+                "title": "Title",
+                "type": "string"
+              },
+              "url": {
+                "minLength": 1,
+                "title": "Url",
+                "type": "string"
+              },
+              "version": {
+                "minimum": 1,
+                "title": "Version",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "key",
+              "page_id",
+              "title",
+              "version",
+              "url"
+            ],
+            "title": "Page",
+            "type": "object"
+          }
+        },
+        "additionalProperties": true,
+        "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Page"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "title": "PageFound",
         "type": "object"
       }
     },
@@ -804,16 +1869,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -859,6 +1938,7 @@
             "type": "string"
           },
           "state": {
+            "description": "Normalized state: open, in_progress, in_review, needs_decision, closed, cancelled or unknown.",
             "minLength": 1,
             "title": "State",
             "type": "string"
@@ -875,6 +1955,500 @@
           "state"
         ],
         "title": "Item",
+        "type": "object"
+      }
+    },
+    "list_changed": {
+      "payload": {
+        "additionalProperties": false,
+        "description": "Record files changed since a revision of the knowledge store.",
+        "properties": {
+          "since": {
+            "minLength": 1,
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since"
+        ],
+        "title": "RecordsChanged",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "$defs": {
+          "ChangedFile": {
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "enum": [
+                  "added",
+                  "modified",
+                  "deleted"
+                ],
+                "title": "Change",
+                "type": "string"
+              },
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Id"
+              },
+              "path": {
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "change"
+            ],
+            "title": "ChangedFile",
+            "type": "object"
+          }
+        },
+        "additionalProperties": true,
+        "properties": {
+          "changed": {
+            "items": {
+              "$ref": "#/$defs/ChangedFile"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "head": {
+            "minLength": 1,
+            "title": "Head",
+            "type": "string"
+          },
+          "since": {
+            "minLength": 1,
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "head",
+          "changed"
+        ],
+        "title": "RecordsChangedResult",
+        "type": "object"
+      }
+    },
+    "list_children": {
+      "payload": {
+        "additionalProperties": false,
+        "properties": {
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "parent page key; null is the root",
+            "title": "Parent"
+          }
+        },
+        "title": "Children",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "$defs": {
+          "Page": {
+            "additionalProperties": true,
+            "description": "A page's metadata. The wiki role never returns a page body.",
+            "properties": {
+              "key": {
+                "minLength": 1,
+                "title": "Key",
+                "type": "string"
+              },
+              "labels": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Labels",
+                "type": "array"
+              },
+              "page_id": {
+                "minLength": 1,
+                "title": "Page Id",
+                "type": "string"
+              },
+              "properties": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Properties",
+                "type": "object"
+              },
+              "rendered_version": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "the version the last upsert wrote; differs after a hand edit",
+                "title": "Rendered Version"
+              },
+              "title": {
+                "minLength": 1,
+                "title": "Title",
+                "type": "string"
+              },
+              "url": {
+                "minLength": 1,
+                "title": "Url",
+                "type": "string"
+              },
+              "version": {
+                "minimum": 1,
+                "title": "Version",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "key",
+              "page_id",
+              "title",
+              "version",
+              "url"
+            ],
+            "title": "Page",
+            "type": "object"
+          }
+        },
+        "additionalProperties": true,
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/$defs/Page"
+            },
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "title": "PageList",
+        "type": "object"
+      }
+    },
+    "list_since": {
+      "payload": {
+        "additionalProperties": false,
+        "description": "Transcripts of meetings that started at or after ``since`` (the transcripts role).",
+        "properties": {
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since"
+        ],
+        "title": "TranscriptsSince",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "$defs": {
+          "TranscriptSummary": {
+            "additionalProperties": true,
+            "properties": {
+              "emails": {
+                "description": "routing only; never stored",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Emails",
+                "type": "array"
+              },
+              "id": {
+                "description": "stable per provider; capture is idempotent by it",
+                "minLength": 1,
+                "title": "Id",
+                "type": "string"
+              },
+              "participants": {
+                "description": "display names",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Participants",
+                "type": "array"
+              },
+              "start": {
+                "format": "date-time",
+                "title": "Start",
+                "type": "string"
+              },
+              "title": {
+                "minLength": 1,
+                "title": "Title",
+                "type": "string"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Url"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "start"
+            ],
+            "title": "TranscriptSummary",
+            "type": "object"
+          }
+        },
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/TranscriptSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TranscriptList",
         "type": "object"
       }
     },
@@ -903,16 +2477,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -1001,16 +2589,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -1056,6 +2658,7 @@
             "type": "string"
           },
           "state": {
+            "description": "Normalized state: open, in_progress, in_review, needs_decision, closed, cancelled or unknown.",
             "minLength": 1,
             "title": "State",
             "type": "string"
@@ -1075,6 +2678,173 @@
         "type": "object"
       }
     },
+    "propose": {
+      "payload": {
+        "$defs": {
+          "ProposedRecord": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "description": "repository-relative .md path",
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              },
+              "text": {
+                "description": "the whole record file",
+                "minLength": 1,
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "text"
+            ],
+            "title": "ProposedRecord",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Write records on a new branch and open a draft pull request; never main.",
+        "properties": {
+          "body": {
+            "default": "",
+            "title": "Body",
+            "type": "string"
+          },
+          "branch": {
+            "minLength": 1,
+            "title": "Branch",
+            "type": "string"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/$defs/ProposedRecord"
+            },
+            "minItems": 1,
+            "title": "Records",
+            "type": "array"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "records",
+          "branch",
+          "title"
+        ],
+        "title": "Propose",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "additionalProperties": true,
+        "properties": {
+          "branch": {
+            "minLength": 1,
+            "title": "Branch",
+            "type": "string"
+          },
+          "commit": {
+            "minLength": 1,
+            "title": "Commit",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "pull_request": {
+            "additionalProperties": true,
+            "title": "Pull Request",
+            "type": "object"
+          }
+        },
+        "required": [
+          "branch",
+          "commit",
+          "files",
+          "pull_request"
+        ],
+        "title": "ProposeResult",
+        "type": "object"
+      }
+    },
     "pull_request_create": {
       "payload": {
         "additionalProperties": false,
@@ -1088,6 +2858,11 @@
             "default": "",
             "title": "Body",
             "type": "string"
+          },
+          "draft": {
+            "default": false,
+            "title": "Draft",
+            "type": "boolean"
           },
           "head": {
             "minLength": 1,
@@ -1117,16 +2892,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -1185,6 +2974,454 @@
         "type": "object"
       }
     },
+    "pull_requests": {
+      "payload": {
+        "additionalProperties": false,
+        "description": "Pull requests opened at or after ``since``, newest first (``knowledge stats``).",
+        "properties": {
+          "limit": {
+            "default": 200,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since"
+        ],
+        "title": "PullRequestsSince",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "$defs": {
+          "PullRequestSummary": {
+            "additionalProperties": true,
+            "description": "One pull request as ``knowledge stats`` measures it; read-only, no bodies.",
+            "properties": {
+              "closed_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Closed At"
+              },
+              "commits_after_first_review": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "commits pushed after the first review; null: unknown",
+                "title": "Commits After First Review"
+              },
+              "created_at": {
+                "format": "date-time",
+                "title": "Created At",
+                "type": "string"
+              },
+              "files": {
+                "description": "repository-relative paths",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Files",
+                "type": "array"
+              },
+              "first_approval_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "First Approval At"
+              },
+              "first_commit": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "the pull request's first commit",
+                "title": "First Commit"
+              },
+              "first_push_checks": {
+                "default": "none",
+                "description": "combined checks on the earliest pull request commit that has any",
+                "enum": [
+                  "success",
+                  "failure",
+                  "pending",
+                  "none"
+                ],
+                "title": "First Push Checks",
+                "type": "string"
+              },
+              "first_review_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "First Review At"
+              },
+              "labels": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Labels",
+                "type": "array"
+              },
+              "merge_commit": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "the commit it merged as",
+                "title": "Merge Commit"
+              },
+              "merged_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Merged At"
+              },
+              "number": {
+                "minimum": 1,
+                "title": "Number",
+                "type": "integer"
+              },
+              "ready_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "when it was marked ready for review; null: never a draft",
+                "title": "Ready At"
+              },
+              "state": {
+                "description": "closed means closed without merging",
+                "enum": [
+                  "open",
+                  "merged",
+                  "closed"
+                ],
+                "title": "State",
+                "type": "string"
+              },
+              "title": {
+                "title": "Title",
+                "type": "string"
+              }
+            },
+            "required": [
+              "number",
+              "title",
+              "state",
+              "created_at"
+            ],
+            "title": "PullRequestSummary",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "pull_requests": {
+            "items": {
+              "$ref": "#/$defs/PullRequestSummary"
+            },
+            "title": "Pull Requests",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pull_requests"
+        ],
+        "title": "PullRequestList",
+        "type": "object"
+      }
+    },
+    "query": {
+      "payload": {
+        "additionalProperties": false,
+        "description": "Read-only item search; every filter given must match.",
+        "properties": {
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Normalized state: open, in_progress, in_review, needs_decision, closed, cancelled or unknown.",
+            "title": "State"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          }
+        },
+        "title": "Query",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "$defs": {
+          "Item": {
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "title": "Id",
+                "type": "string"
+              },
+              "state": {
+                "description": "Normalized state: open, in_progress, in_review, needs_decision, closed, cancelled or unknown.",
+                "minLength": 1,
+                "title": "State",
+                "type": "string"
+              },
+              "url": {
+                "minLength": 1,
+                "title": "Url",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "url",
+              "state"
+            ],
+            "title": "Item",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Item"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Found",
+        "type": "object"
+      }
+    },
     "read": {
       "payload": {
         "additionalProperties": false,
@@ -1210,16 +3447,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -1257,14 +3508,152 @@
       },
       "required": true,
       "response": {
+        "$defs": {
+          "Blocker": {
+            "additionalProperties": true,
+            "description": "An item that blocks the one read (Jira: the inward issue of a Blocks link).",
+            "properties": {
+              "category": {
+                "enum": [
+                  "todo",
+                  "in_progress",
+                  "done"
+                ],
+                "title": "Category",
+                "type": "string"
+              },
+              "key": {
+                "minLength": 1,
+                "title": "Key",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "work",
+                  "epic",
+                  "decision"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "labels": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Labels",
+                "type": "array"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Url"
+              }
+            },
+            "required": [
+              "key",
+              "category",
+              "kind",
+              "labels"
+            ],
+            "title": "Blocker",
+            "type": "object"
+          }
+        },
         "additionalProperties": true,
+        "description": "``read``'s item. A provider that knows them adds its kind and its blockers.\n\n``blocked_by`` absent means the provider cannot tell; an empty list means nothing\nblocks the item.",
         "properties": {
+          "blocked_by": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/Blocker"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Blocked By"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "todo",
+                  "in_progress",
+                  "done"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "todo, in_progress or done, as the tracker groups its statuses.",
+            "title": "Category"
+          },
           "id": {
             "minLength": 1,
             "title": "Id",
             "type": "string"
           },
+          "key": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The tracker's own key.",
+            "title": "Key"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "work",
+                  "epic",
+                  "decision"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "when the item first moved to a started state",
+            "title": "Started At"
+          },
           "state": {
+            "description": "Normalized state: open, in_progress, in_review, needs_decision, closed, cancelled or unknown.",
             "minLength": 1,
             "title": "State",
             "type": "string"
@@ -1280,7 +3669,7 @@
           "url",
           "state"
         ],
-        "title": "Item",
+        "title": "ReadItem",
         "type": "object"
       }
     },
@@ -1315,16 +3704,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -1370,6 +3773,7 @@
             "type": "string"
           },
           "state": {
+            "description": "Normalized state: open, in_progress, in_review, needs_decision, closed, cancelled or unknown.",
             "minLength": 1,
             "title": "State",
             "type": "string"
@@ -1389,6 +3793,207 @@
         "type": "object"
       }
     },
+    "search": {
+      "payload": {
+        "additionalProperties": false,
+        "description": "Filter records; every given filter must match. ``text`` also reads bodies.",
+        "properties": {
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "customer project the caller works in; boundary: customer records of other projects are never returned",
+            "title": "Project"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Scope"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Status"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Type"
+          }
+        },
+        "title": "RecordSearch",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "$defs": {
+          "RecordItem": {
+            "additionalProperties": true,
+            "properties": {
+              "header": {
+                "additionalProperties": true,
+                "title": "Header",
+                "type": "object"
+              },
+              "id": {
+                "minLength": 1,
+                "title": "Id",
+                "type": "string"
+              },
+              "path": {
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "path",
+              "header"
+            ],
+            "title": "RecordItem",
+            "type": "object"
+          }
+        },
+        "additionalProperties": true,
+        "properties": {
+          "invalid": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Invalid",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/RecordItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RecordsFound",
+        "type": "object"
+      }
+    },
     "transition": {
       "payload": {
         "additionalProperties": false,
@@ -1404,6 +4009,7 @@
             "type": "string"
           },
           "state": {
+            "description": "Normalized target state: in_progress, in_review, needs_decision or closed. A provider refuses a state it does not map.",
             "minLength": 1,
             "title": "State",
             "type": "string"
@@ -1426,16 +4032,30 @@
               "prepare",
               "reconcile_closed",
               "create",
+              "decide",
               "find",
               "read",
               "link",
               "transition",
+              "update",
+              "query",
+              "comment",
               "current",
               "merged",
               "ci",
               "deployment",
               "append",
-              "pull_request_create"
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
             ],
             "title": "Operation",
             "type": "string"
@@ -1481,6 +4101,7 @@
             "type": "string"
           },
           "state": {
+            "description": "Normalized state: open, in_progress, in_review, needs_decision, closed, cancelled or unknown.",
             "minLength": 1,
             "title": "State",
             "type": "string"
@@ -1499,6 +4120,382 @@
         "title": "Item",
         "type": "object"
       }
+    },
+    "update": {
+      "payload": {
+        "additionalProperties": false,
+        "description": "Replace the given fields of an open item; omitted fields stay as they are.",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Body"
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Native tracker labels to set. A provider that cannot write labels does not list update among its optional operations, and callers refuse labels before writing.",
+            "title": "Labels"
+          },
+          "operation_id": {
+            "minLength": 1,
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "reference": {
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
+          }
+        },
+        "required": [
+          "reference",
+          "operation_id"
+        ],
+        "title": "Update",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "description": "Normalized state: open, in_progress, in_review, needs_decision, closed, cancelled or unknown.",
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          },
+          "url": {
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "state"
+        ],
+        "title": "Item",
+        "type": "object"
+      }
+    },
+    "upsert_page": {
+      "payload": {
+        "additionalProperties": false,
+        "description": "Write one rendered page, found by ``key`` (KAN-430). Only ``knowledge render`` calls it.\n\n``expected_version`` is the page's version as ``get_page_by_key`` read it, or null when\nno page has the key. A provider refuses when the page's current version differs, so a\nconcurrent write is never overwritten.",
+        "properties": {
+          "body": {
+            "description": "markdown",
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expected Version"
+          },
+          "key": {
+            "description": "stable page key, such as a record id",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Key",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "operation_id": {
+            "minLength": 1,
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "parent page key; null is the root",
+            "title": "Parent"
+          },
+          "properties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Properties",
+            "type": "object"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "body",
+          "operation_id"
+        ],
+        "title": "UpsertPage",
+        "type": "object"
+      },
+      "request": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "capabilities",
+              "prepare",
+              "reconcile_closed",
+              "create",
+              "decide",
+              "find",
+              "read",
+              "link",
+              "transition",
+              "update",
+              "query",
+              "comment",
+              "current",
+              "merged",
+              "ci",
+              "deployment",
+              "append",
+              "pull_request_create",
+              "pull_requests",
+              "get",
+              "search",
+              "list_changed",
+              "propose",
+              "upsert_page",
+              "get_page_by_key",
+              "list_children",
+              "list_since",
+              "fetch"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "required": false,
+      "response": {
+        "additionalProperties": true,
+        "description": "A page's metadata. The wiki role never returns a page body.",
+        "properties": {
+          "key": {
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "page_id": {
+            "minLength": 1,
+            "title": "Page Id",
+            "type": "string"
+          },
+          "properties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Properties",
+            "type": "object"
+          },
+          "rendered_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "the version the last upsert wrote; differs after a hand edit",
+            "title": "Rendered Version"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "page_id",
+          "title",
+          "version",
+          "url"
+        ],
+        "title": "Page",
+        "type": "object"
+      }
     }
   },
   "roles": {
@@ -1510,9 +4507,14 @@
     },
     "knowledge": {
       "mandatory": [
-        "append"
+        "get",
+        "search"
       ],
-      "optional": []
+      "optional": [
+        "append",
+        "list_changed",
+        "propose"
+      ]
     },
     "scm": {
       "mandatory": [
@@ -1520,7 +4522,8 @@
         "ci"
       ],
       "optional": [
-        "pull_request_create"
+        "pull_request_create",
+        "pull_requests"
       ]
     },
     "specs": {
@@ -1538,10 +4541,30 @@
       ],
       "optional": [
         "capabilities",
+        "comment",
+        "create_typed",
+        "decide",
         "link",
         "prepare",
-        "reconcile_closed"
+        "query",
+        "reconcile_closed",
+        "update"
       ]
+    },
+    "transcripts": {
+      "mandatory": [
+        "list_since",
+        "fetch"
+      ],
+      "optional": []
+    },
+    "wiki": {
+      "mandatory": [
+        "upsert_page",
+        "get_page_by_key",
+        "list_children"
+      ],
+      "optional": []
     }
   },
   "schema": 1

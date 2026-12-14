@@ -220,9 +220,9 @@ def test_command_help_exposes_public_groups():
         "machine",
         "knowledge",
         "mcp",
-        "scaffold",
     ]:
         assert name in result.stdout
+    assert "scaffold" not in result.stdout
 
 
 def test_machine_help_exposes_the_lifecycle_commands():
@@ -236,10 +236,15 @@ def test_machine_help_exposes_the_lifecycle_commands():
         assert name in result.stdout
 
 
-def test_machine_commands_forward_their_documented_defaults(monkeypatch):
+def test_machine_commands_forward_their_documented_defaults(monkeypatch, tmp_path):
     """Would fail if a lifecycle route changed its manager call or preview default."""
     from ai_dlc import cli
 
+    # Doctor forwards to the manager inside an adopted repository (outside one it runs
+    # the machine preflight, KAN-363).
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "ai-dlc.toml").write_text("schema = 4\n")
     calls = []
 
     class Manager:
@@ -313,7 +318,7 @@ def test_machine_commands_forward_their_documented_defaults(monkeypatch):
         ["machine", "sync"],
         ["machine", "sync", "--apply"],
         ["machine", "status"],
-        ["machine", "doctor", "--root", "/tmp/project"],
+        ["machine", "doctor", "--root", str(project)],
     ]
 
     for invocation in invocations:
@@ -348,56 +353,22 @@ def test_machine_commands_forward_their_documented_defaults(monkeypatch):
         ("sync", {"apply": False, "headless": False}),
         ("sync", {"apply": True, "headless": False}),
         ("status",),
-        ("doctor", Path("/tmp/project"), "local"),
+        ("doctor", project, "local"),
     ]
 
 
-def test_scaffold_matches_legacy_assets_and_preserves_conflicts(tmp_path, monkeypatch):
-    from ai_dlc.cli import app
-    from ai_dlc.files import assets
-
-    monkeypatch.chdir(tmp_path)
-    runner = CliRunner()
-    result = runner.invoke(app, ["scaffold", "--provider", "claude"])
-    assert result.exit_code == 0, result.output
-    source = assets("legacy") / "claude" / ".claude"
-    files = [p for p in source.rglob("*") if p.is_file()]
-    assert files
-    for file in files:
-        copied = tmp_path / ".claude" / file.relative_to(source)
-        assert copied.read_bytes() == file.read_bytes()
-        assert copied.stat().st_size > 0, copied
-    modified = tmp_path / ".claude" / files[0].relative_to(source)
-    modified.write_text("custom")
-    result = runner.invoke(app, ["scaffold", "--provider", "claude"])
-    assert result.exit_code != 0
-    assert modified.read_text() == "custom"
-
-
-def test_scaffold_all_emits_only_real_wired_content(tmp_path, monkeypatch):
-    """Would fail if the legacy template shipped empty files or hooks that settings.json cannot reach."""
-    import json
-
+@pytest.mark.parametrize(
+    "args", [["scaffold"], ["scaffold", "--all"], ["scaffold", "-p", "claude"]]
+)
+def test_removed_scaffold_points_to_project_init(tmp_path, monkeypatch, args):
+    """Would fail if the removed legacy scaffold wrote files or exited successfully."""
     from ai_dlc.cli import app
 
     monkeypatch.chdir(tmp_path)
-    result = CliRunner().invoke(app, ["scaffold", "--all"])
-    assert result.exit_code == 0, result.output
-    emitted = [p for p in tmp_path.rglob("*") if p.is_file()]
-    assert emitted
-    assert not [p for p in emitted if p.stat().st_size == 0]
-    assert not [p for p in emitted if p.parts[len(tmp_path.parts)] != ".claude"]
-    settings = json.loads((tmp_path / ".claude/settings.json").read_text())
-    commands = [
-        hook["command"]
-        for event in settings["hooks"].values()
-        for group in event
-        for hook in group["hooks"]
-    ]
-    assert commands
-    for command in commands:
-        script = command.removeprefix("bash ")
-        assert (tmp_path / script).is_file(), command
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 2
+    assert "ai-dlc project init" in result.output
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_provider_conformance_failure_is_nonzero(tmp_path, monkeypatch):
@@ -409,7 +380,7 @@ def test_provider_conformance_failure_is_nonzero(tmp_path, monkeypatch):
     monkeypatch.setattr(
         ai_dlc.verification.sandbox, "test_provider", lambda *args, **kwargs: {"passed": False}
     )
-    result = CliRunner().invoke(app, ["provider", "test", "linear", str(manifest)])
+    result = CliRunner().invoke(app, ["provider", "test", "github-issues", str(manifest)])
     assert result.exit_code == 1
 
 
@@ -692,6 +663,7 @@ def test_root_and_machine_doctor_share_enrolled_readiness(monkeypatch, tmp_path)
             return {"ready": False, "machine_checks": {"available": False}}
 
     monkeypatch.setattr(cli, "MachineManager", Manager)
+    (tmp_path / "ai-dlc.toml").write_text("schema = 4\n")
     runner = CliRunner()
 
     root_result = runner.invoke(cli.app, ["doctor", "--root", str(tmp_path)])
@@ -1155,3 +1127,104 @@ def test_work_new_offline_output_validation_and_refusal(tmp_path, monkeypatch):
     refused = CliRunner().invoke(app, args)
     assert refused.exit_code == 1
     assert "error:" in refused.stderr
+
+
+@pytest.mark.parametrize("at_merge", [False, True])
+def test_work_finish_selects_explicit_path_and_reads_caller_inputs(tmp_path, monkeypatch, at_merge):
+    from ai_dlc import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AI_DLC_AUTHOR", "agent:test@sha256:1")
+    (tmp_path / "handoff.md").write_text("Caller handoff")
+    (tmp_path / "learning.md").write_text("Caller learning")
+    calls = []
+
+    class FinishService:
+        def finish(self, *args):
+            calls.append(("plain", args))
+            return {"status": "completed"}
+
+        def finish_at_merge(self, *args):
+            calls.append(("merge", args))
+            return {"status": "completed", "cleanup": {"status": "removed"}}
+
+    monkeypatch.setattr(cli, "service", lambda root, machine: FinishService())
+    args = ["work", "finish", "one", "--handoff", "handoff.md", "--learning", "learning.md"]
+    if at_merge:
+        args.append("--at-merge")
+    result = CliRunner().invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    assert calls == [
+        (
+            "merge" if at_merge else "plain",
+            ("one", "Caller handoff", "Caller learning", "agent:test@sha256:1"),
+        )
+    ]
+    assert json.loads(result.stdout)["status"] == "completed"
+
+
+def test_work_finish_at_merge_preserves_uncertainty_and_recovery_note(monkeypatch):
+    from ai_dlc import cli
+    from ai_dlc.errors import UncertainError
+
+    class FinishService:
+        def finish_at_merge(self, *args):
+            error = UncertainError("Tracker response lost; reconcile before retry")
+            error.add_note("Owned checkout retained; recovery marker: /safe/state/owner.json")
+            raise error
+
+    monkeypatch.setattr(cli, "service", lambda root, machine: FinishService())
+    result = CliRunner().invoke(cli.app, ["work", "finish", "one", "--at-merge"])
+    assert result.exit_code == UncertainError.exit_code
+    assert "Tracker response lost" in result.output
+    assert "/safe/state/owner.json" in result.output
+    assert '"status": "completed"' not in result.output
+
+
+def test_work_finish_at_merge_interruption_displays_recovery_note(monkeypatch):
+    from ai_dlc import cli
+
+    class FinishService:
+        def finish_at_merge(self, *args):
+            error = KeyboardInterrupt()
+            error.add_note("Owned checkout retained; recovery marker: /safe/state/owner.json")
+            raise error
+
+    monkeypatch.setattr(cli, "service", lambda root, machine: FinishService())
+    result = CliRunner().invoke(cli.app, ["work", "finish", "one", "--at-merge"])
+    assert result.exit_code != 0
+    assert "/safe/state/owner.json" in result.output
+    assert '"status": "completed"' not in result.output
+
+
+@pytest.mark.parametrize(
+    "args", [["eval"], ["eval", "run", "x"], ["eval", "plan", "s", "--profile", "p"]]
+)
+def test_removed_eval_points_to_flightdeck(args):
+    """Would fail if the removed evaluation group ran anything or exited successfully."""
+    from ai_dlc.cli import app
+
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 2
+    assert "ai-dlc eval moved to flightdeck" in result.output
+    assert "eval-handoff-2026-10" in result.output
+    assert " eval " not in CliRunner().invoke(app, ["--help"]).stdout
+
+
+def test_project_init_points_to_setup_until_generated_files_render(tmp_path):
+    from ai_dlc.cli import app
+
+    root = tmp_path / "fresh"
+    initialized = CliRunner().invoke(app, ["project", "init", str(root)])
+    assert initialized.exit_code == 0, initialized.output
+    assert "ai-dlc project setup --root" in json.loads(initialized.stdout)["next"]
+
+    stale = CliRunner().invoke(app, ["agents", "render", "--root", str(root), "--check"])
+    assert stale.exit_code == 1
+    assert "run `ai-dlc project setup --root" in stale.stderr
+
+    rendered = CliRunner().invoke(app, ["agents", "render", "--root", str(root), "--apply"])
+    assert rendered.exit_code == 0, rendered.output
+    clean = CliRunner().invoke(app, ["agents", "render", "--root", str(root), "--check"])
+    assert clean.exit_code == 0, clean.output
+    assert "stale" not in clean.stderr

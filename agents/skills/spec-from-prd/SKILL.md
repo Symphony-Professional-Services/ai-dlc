@@ -1,6 +1,6 @@
 ---
 name: spec-from-prd
-description: Use when translating a reviewed product brief or PRD into behavioral specifications and deliverable work.
+description: Use when translating a reviewed product brief or PRD into behavioral specifications and deliverable work, or when deciding whether proposed work needs a formal specification at all.
 ---
 
 # Spec From PRD
@@ -13,7 +13,7 @@ require a second PRD. Apply the configured specification provider's instructions
 
 Use `docs/templates/delivery-slice.md` and the examples at
 `docs/examples/delivery-slices/localized-export.md` and
-`docs/examples/delivery-slices/compatibility-rehearsal.md` when present. AI-DLC
+`docs/examples/delivery-slices/compatibility-rehearsal.md` when present. ai-dlc
 source copies live under `agents/templates/` and `agents/examples/`. Without
 these assets, produce the following fields directly for each slice:
 
@@ -22,8 +22,10 @@ these assets, produce the following fields directly for each slice:
   local slug does not create a remote ticket or imply approval.
 - **Scope and exclusions:** one independently reviewable, finishable outcome,
   preserved contracts and excluded work.
-- **Specification decision:** explicit `requires_spec` and `spec_reason`. Changed
-  observable behavior normally requires a formal specification. A no-code
+- **Specification decision:** explicit `requires_spec` and `spec_reason`. A
+  user-visible behavior change, contract change or cross-module invariant needs a
+  formal specification; a mechanical refactor that preserves observable behavior
+  may not. Judge the actual scope, not the ticket size. A no-code
   verification item references existing behavior and records `requires_spec=false`
   with its reason; it does not create another behavior spec.
 - **Traceability:** requirement → formal scenario (when needed) → work ID →
@@ -33,7 +35,13 @@ these assets, produce the following fields directly for each slice:
 - **Dependencies:** `depends_on` local work IDs, required interfaces, exact source
   references and observed completion status or explicitly unavailable status.
 - **Acceptance and tasks:** measurable results, compatibility checks, and the
-  implementation/test/documentation steps needed for this slice.
+  implementation/test/documentation steps needed for this slice. For a behavior
+  check, inspect the actual setup steps, declared checks, test configuration, CI
+  commands and requirement sources before proposing a mapping. Record the
+  requirement/check IDs, observable behavior, inspected sources, exact command
+  and its source, prerequisites and reviewed setup action, required/optional
+  choice, unknowns and review decision. Syntax, filenames and successful setup
+  are not evidence that a behavior is checked.
 - **Open decisions and next action:** separate approved facts from proposed
   semantics and missing evidence; end with proceed, investigate or stop and why.
 
@@ -48,6 +56,21 @@ specification/evidence paths in `artifacts`. Keep missing formats or error behav
 as open decisions; incomplete draft scenarios are not accepted executable criteria.
 Resolve material product choices with their owner before dependent implementation.
 
+When a slice adopts a team check, preserve authored tests, required IDs and
+unrelated commands. Present the source-grounded mapping and prerequisite changes
+for review under the existing authorization before changing shared configuration.
+Use the team's command and declared shell/runtime contract; checks do not install
+tools or switch shells to make a command pass. The normal check runner requires
+`mise` even when `.mise.toml` has an empty tools table. A missing runtime leaves
+the check unrun and the evidence incomplete; direct shell execution is not an
+equivalent receipt.
+
+Follow `docs/workflows/brownfield.md#rehearse-a-reviewed-behavior-check` for the
+external disposable-fixture pass, deliberate regression failure and restored-pass
+rehearsal. Record a missed expected failure or failed isolation as incomplete.
+Focused `--check` feedback does not replace the full required run or completion
+receipt.
+
 For a change affecting an HTTP interface, update `docs/api/openapi.yaml` in the same
 PR as the behavior and reference the contract from the work record as
 `artifacts.contract`. Run the backend capability's required `api-contract` check;
@@ -55,7 +78,7 @@ for supported FastAPI projects, also review any `api-contract-drift` diff.
 
 ## Validate and hand off
 
-Create the local draft with `ai-dlc work new WORK_ID --from-issue REF` when a tracker item exists, or explicit `--title`, `--scope` and repeated `--acceptance` flags for offline work. Drafts remain unreviewed; replace TODOs, record the specification decision, add artifact/requirement/dependency references and review before mutation. Existing records are never overwritten. Run
+When the repository is adopted (has `ai-dlc.toml` at its root) and `ai-dlc` is on PATH, create the local draft with `ai-dlc work new WORK_ID --from-issue REF` when a tracker item exists, or explicit `--title`, `--scope` and repeated `--acceptance` flags for offline work. Drafts remain unreviewed; replace TODOs, record the specification decision, add artifact/requirement/dependency references, then have the reviewer run `ai-dlc work review WORK_ID` before mutation. Existing records are never overwritten. Run
 `ai-dlc work validate WORK_ID --root PATH` before publication. This read-only check
 validates the selected dependency graph and local artifacts, not remote completion
 or specification meaning. Do not invent successful validation when it was not run.

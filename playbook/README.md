@@ -1,6 +1,6 @@
-# AI-DLC playbook
+# ai-dlc playbook
 
-AI-DLC is a local CLI/library plus project templates and agent skills. It does not host orchestration. The human and agent decide what work is useful; deterministic services validate, store, and link that work.
+ai-dlc is a local CLI/library plus project templates and agent skills. It does not host orchestration. The human and agent decide what work is useful; deterministic services validate, store, and link that work.
 
 Use the [development workflow handbook](../docs/development-workflow.md) for the compact lifecycle, greenfield and brownfield paths, design handoff, diagrams, and current tool map.
 
@@ -12,4 +12,4 @@ Daily practice: review priorities and current evidence; discover unclear problem
 
 Agent skills supply judgment patterns. Provider instructions supply vendor operations. Services own validation, receipts, idempotency and external state reconciliation. No skill bypasses completion gates or extends the user’s authorization.
 
-The eight skills under agents/skills are draft release assets. Scenario fixtures and model/budget configuration are provided under agents/. Behavioral control and treatment runs remain pending. Static packaging validation is not behavioral evaluation.
+The skills under `agents/skills` (listed in `agents/skills.lock.json`) are draft release assets; the optional workflow plugin (`plugins/ai-dlc-workflow/`) packages all of them, with a guide skill and CLI-optional hooks. Static packaging validation is not behavioral evaluation.
