@@ -11,7 +11,7 @@ An evaluator forms observations; generator claims/self-ratings are not evidence.
 Record independent-session, human or self-review truthfully. If independent
 review is unavailable, provide a fresh-session/human handoff and its missing access.
 
-In the AI-DLC source repository, these templates/examples live under
+In the ai-dlc source repository, these templates/examples live under
 `agents/templates/` and `agents/examples/`. In older projects without copied
 assets, use the record contract below directly; do not require adoption.
 
@@ -52,7 +52,8 @@ The original library-room examples are synthetic. Follow
 explicitly budgeted calibration exercise; absent human review and quality gains
 remain unmeasured. This skill requires no new service, model or paid experiment.
 
-For a running frontend with Playwright/browser setup, use `ai-dlc design capture
+For a running frontend with Playwright/browser setup in an adopted repository
+(has `ai-dlc.toml`) with `ai-dlc` on PATH, use `ai-dlc design capture
 --url URL --viewport WIDTHxHEIGHT --state NAME=SELECTOR` and cite its manifest
 and PNG files for observed states and viewports. A named selector waits for
 visible content; capture does not perform clicks or verify interaction journeys.

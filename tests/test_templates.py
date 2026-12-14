@@ -2,7 +2,9 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 import tarfile
 import tomllib
 import zipfile
@@ -295,6 +297,38 @@ def test_presets(tmp_path, preset):
     assert not list((root / ".ai-dlc/work").glob("*.toml"))
 
 
+_TOML_CAPABILITIES = {
+    "default": None,
+    "none": [],
+    "backend": ["specs", "tracker", "knowledge", "scm", "deploy", "agent-client", "backend"],
+    "frontend": ["specs", "tracker", "scm", "agent-client", "backend", "frontend"],
+}
+
+
+@pytest.mark.parametrize("initialize", [False, True])
+@pytest.mark.parametrize("capabilities", sorted(_TOML_CAPABILITIES))
+@pytest.mark.parametrize("preset", ["generic", "python", "node", "rust"])
+def test_generated_project_file_has_no_runs_of_blank_lines(
+    tmp_path, preset, capabilities, initialize
+):
+    if capabilities == "frontend" and preset != "node":
+        pytest.skip("the frontend capability requires the node preset")
+    root = tmp_path / "project"
+    adopt(
+        root,
+        preset,
+        apply=True,
+        capabilities=_TOML_CAPABILITIES[capabilities],
+        initialize=initialize,
+    )
+
+    text = (root / "ai-dlc.toml").read_text()
+
+    assert "\n\n\n" not in text
+    assert not text.startswith("\n")
+    tomllib.loads(text)
+
+
 @pytest.mark.parametrize("capabilities", [None, ["specs", "scm"], []])
 def test_project_template_includes_workflow_handbook(tmp_path, capabilities):
     root = tmp_path / "project"
@@ -359,32 +393,32 @@ def test_portable_profile_examples_and_rendered_handbook_are_safe(tmp_path):
     assert resolved_profile["agents"]["servers"] == []
     assert profile["roles"] == {
         "specs": "openspec",
-        "tracker": "linear",
+        "tracker": "github-issues",
         "knowledge": "obsidian",
         "scm": "github",
         "deploy": "none",
         "agent-client": ["claude-code", "codex"],
     }
     assert profile["credentials"] == {
-        "linear-sandbox": {
-            "description": "Credential for a sandbox tracker integration",
-            "required_by": ["provider.linear"],
+        "github": {
+            "description": "Credential for the GitHub Issues tracker",
+            "required_by": ["provider.github-issues"],
         }
     }
 
     machine = tomllib.loads(machine_path.read_text())
     resolved = resolve_files(personal=profile_path, machine=machine_path).values
-    assert machine["credentials"]["linear-sandbox"] == {
+    assert machine["credentials"]["github"] == {
         "source": "environment",
-        "variable": "LINEAR_SANDBOX_TOKEN",
+        "variable": "GH_TOKEN",
     }
     assert credential_status(resolved, environ={}) == [
         {
-            "id": "linear-sandbox",
-            "description": "Credential for a sandbox tracker integration",
-            "required_by": ["provider.linear"],
+            "id": "github",
+            "description": "Credential for the GitHub Issues tracker",
+            "required_by": ["provider.github-issues"],
             "source": "environment",
-            "variable": "LINEAR_SANDBOX_TOKEN",
+            "variable": "GH_TOKEN",
             "configured": True,
             "present": False,
         }
@@ -415,7 +449,7 @@ def test_portable_profile_examples_and_rendered_handbook_are_safe(tmp_path):
     mcp_tools = {tool.name for tool in asyncio.run(make_server(root).list_tools())}
     tool_map = pages[Path("docs/workflows/tool-map.md")].lower()
     documented_mcp_tools = set(
-        re.findall(r"`((?:work|knowledge|project)_[a-z_]+|doctor)`", tool_map)
+        re.findall(r"`((?:work|knowledge|project|tracker)_[a-z_]+|doctor)`", tool_map)
     )
     assert documented_mcp_tools == mcp_tools
     assert not {name for name in mcp_tools if name.startswith("machine_")}
@@ -495,13 +529,13 @@ def test_public_example_helper_allows_schema_and_environment_bindings():
             "profile_id": "example-development",
             "roles": {"specs": "openspec"},
             "paths": {},
-            "providers": {"linear": {"token_env": "LINEAR_SANDBOX_TOKEN"}},
+            "providers": {"jira-cloud": {"token_env": "JIRA_SANDBOX_TOKEN"}},
             "credentials": {
-                "linear-sandbox": {
+                "jira-sandbox": {
                     "description": "Ordinary path and key prose",
-                    "required_by": ["provider.linear"],
+                    "required_by": ["provider.jira-cloud"],
                     "source": "environment",
-                    "variable": "LINEAR_SANDBOX_TOKEN",
+                    "variable": "JIRA_SANDBOX_TOKEN",
                 }
             },
         }
@@ -547,9 +581,9 @@ def test_public_example_helper_rejects_sensitive_value_shapes(value):
     "value",
     [
         "Ordinary prose can discuss a path or key without containing either value.",
-        "provider.linear",
+        "provider.jira-cloud",
         "example-development",
-        "LINEAR_SANDBOX_TOKEN",
+        "JIRA_SANDBOX_TOKEN",
     ],
 )
 def test_public_example_helper_allows_benign_content_values(value):
@@ -619,9 +653,9 @@ def test_public_raw_helper_rejects_sensitive_value_shapes(raw):
         "# Explain which path or key label a reader should choose.",
         'description = "The path and key words are ordinary prose."',
         '# Path and key are prose, not fields.\ndescription = "Neutral guidance"',
-        'variable = "LINEAR_SANDBOX_TOKEN"',
-        'token_env = "LINEAR_SANDBOX_TOKEN"',
-        'description = "provider.linear"',
+        'variable = "JIRA_SANDBOX_TOKEN"',
+        'token_env = "JIRA_SANDBOX_TOKEN"',
+        'description = "provider.jira-cloud"',
         'profile_id = "example-development"',
     ],
 )
@@ -645,9 +679,9 @@ def test_public_raw_helper_rejects_sensitive_comment_payloads(payload):
     "comment",
     [
         "# Explain which path or key label a reader should choose.",
-        "# provider.linear is a provider identifier.",
+        "# provider.jira-cloud is a provider identifier.",
         "# example-development is a profile identifier.",
-        "# LINEAR_SANDBOX_TOKEN is an environment-variable name.",
+        "# JIRA_SANDBOX_TOKEN is an environment-variable name.",
     ],
 )
 def test_public_raw_helper_allows_benign_comment_payloads(comment):
@@ -835,10 +869,11 @@ def test_portable_examples_are_the_only_profiles_in_built_distributions(
     assert "pyproject.toml" in members
     assert "src/ai_dlc/cli.py" in members
     assert not [name for name in members if is_forbidden_member(name)]
-    # Third-party agent collections were removed from the legacy template; none may return.
-    vendored = re.compile(r"/\.claude/(?:agents/|modes/|commands/(?:ot|sc)_commands/)")
-    assert not [name for name in members if vendored.search(name)]
-    assert "ai_dlc/assets/legacy/claude/.claude/settings.json" in members
+    # The legacy scaffold template was removed; neither it nor the stale root Copier file ships.
+    assert not [
+        name for name in members if name.startswith(("ai_dlc/assets/legacy/", "templates/"))
+    ]
+    assert "copier.yml" not in members
     # Unread directories stay in the checkout and sdist but must not be packaged into the wheel.
     with zipfile.ZipFile(wheel) as archive:
         wheel_asset_dirs = {
@@ -890,11 +925,14 @@ def test_portable_examples_are_the_only_profiles_in_built_distributions(
     machine_path.write_bytes(machine_bytes)
     resolved = resolve_files(personal=profile_path, machine=machine_path).values
     assert resolved["profile_id"] == "example-development"
-    assert credential_status(resolved, environ={})[0]["variable"] == "LINEAR_SANDBOX_TOKEN"
+    assert credential_status(resolved, environ={})[0]["variable"] == "GH_TOKEN"
 
 
 def test_initialized_python_check_does_not_dirty_repository(tmp_path):
     from ai_dlc.setup.project import check_project, setup_project
+
+    if not shutil.which("uv"):
+        pytest.skip("uv unavailable: the Python template's setup and check run uv")
 
     root = tmp_path / "python"
     assert adopt(root, "python", apply=True, initialize=True)["status"] == "applied"
@@ -914,7 +952,13 @@ def test_initialized_python_check_does_not_dirty_repository(tmp_path):
 
     receipt = check_project(root, use_mise=False)
 
-    assert [item["status"] for item in receipt["outcomes"]] == ["passed", "passed", "passed"]
+    assert [item["id"] for item in receipt["outcomes"]] == [
+        "generated",
+        "work-records",
+        "language-check",
+        "application-tests",
+    ]
+    assert all(item["status"] == "passed" for item in receipt["outcomes"])
     assert receipt["dirty"] is False
     assert git(root, "status", "--porcelain") == ""
 
@@ -1008,7 +1052,7 @@ def test_select_role_capabilities(tmp_path):
     adopt(root, apply=True, capabilities=["specs", "scm"])
     config = tomllib.loads((root / "ai-dlc.toml").read_text())
     assert config["roles"] == {"specs": "openspec", "scm": "github"}
-    assert not config.get("providers", {}).get("linear")
+    assert "github-issues" not in config.get("providers", {})
 
 
 def test_unselected_scm_omits_github_workflow(tmp_path):
@@ -1043,7 +1087,18 @@ def test_initialize_starters_and_adoption_preservation(tmp_path, preset, manifes
     config = tomllib.loads((initialized / "ai-dlc.toml").read_text())
     assert (initialized / manifest).exists()
     assert (initialized / source).exists()
-    assert config["checks"]["required"] == ["generated", "work-records", "language-check"]
+    expected = ["generated", "work-records", "language-check"]
+    if preset == "python":
+        expected.append("application-tests")
+        assert (initialized / "scripts/check_tests.py").is_file()
+        assert (initialized / "tests/test_main.py").is_file()
+        assert config["checks"]["commands"]["application-tests"] == (
+            "uv run --locked --no-sync python scripts/check_tests.py"
+        )
+    else:
+        assert not (initialized / "scripts/check_tests.py").exists()
+        assert not (initialized / "tests/test_main.py").exists()
+    assert config["checks"]["required"] == expected
     assert config["checks"]["commands"]["generated"] == "ai-dlc agents render --check"
     existing = tmp_path / ("existing-" + preset)
     existing.mkdir()
@@ -1055,6 +1110,221 @@ def test_initialize_starters_and_adoption_preservation(tmp_path, preset, manifes
         "generated",
         "work-records",
     ]
+    assert not (existing / "scripts/check_tests.py").exists()
+    assert not (existing / "tests/test_main.py").exists()
+
+
+def _run_starter_tests(root: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "scripts/check_tests.py"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_initialized_python_application_check_runs_offline_without_dirtying_git(tmp_path):
+    from ai_dlc.files import run_git
+
+    if not shutil.which("uv"):
+        pytest.skip("uv unavailable: the Python template's setup and check run uv")
+
+    root = tmp_path / "python-starter"
+    adopt(root, "python", apply=True, initialize=True)
+    config = tomllib.loads((root / "ai-dlc.toml").read_text())
+    env = {
+        **os.environ,
+        "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+        "UV_OFFLINE": "1",
+        "UV_PYTHON": sys.executable,
+        "UV_CACHE_DIR": str(tmp_path / "uv-cache"),
+    }
+    prepared = subprocess.run(
+        config["setup"]["steps"][0]["command"],
+        shell=True,
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert prepared.returncode == 0, prepared.stdout + prepared.stderr
+    run_git(root, "init", "-q")
+    run_git(root, "add", ".")
+    run_git(
+        root,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.test",
+        "commit",
+        "-qm",
+        "fixture",
+    )
+
+    for check_id in ["language-check", "application-tests"]:
+        result = subprocess.run(
+            config["checks"]["commands"][check_id],
+            shell=True,
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert run_git(root, "status", "--porcelain").stdout == ""
+
+
+def test_python_application_test_catches_syntax_valid_output_regression(tmp_path):
+    root = tmp_path / "python-starter"
+    adopt(root, "python", apply=True, initialize=True)
+    (root / "src/main.py").write_text('print("Goodbye")\n')
+
+    syntax = subprocess.run(
+        [sys.executable, "-m", "compileall", "-f", "-q", "src"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    behavior = _run_starter_tests(root)
+
+    assert syntax.returncode == 0
+    assert behavior.returncode != 0
+    assert "Hello, world!" in behavior.stdout + behavior.stderr
+
+
+def test_python_test_runner_discovers_an_added_failure(tmp_path):
+    root = tmp_path / "python-starter"
+    adopt(root, "python", apply=True, initialize=True)
+    (root / "tests/test_added.py").write_text(
+        "import unittest\n\n"
+        "class AddedTest(unittest.TestCase):\n"
+        "    def test_added_behavior(self):\n"
+        "        self.fail('added failure')\n"
+    )
+
+    result = _run_starter_tests(root)
+
+    assert result.returncode != 0
+    assert "test_added_behavior" in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("missing_directory", [False, True])
+def test_python_test_runner_refuses_missing_or_empty_discovery(tmp_path, missing_directory):
+    root = tmp_path / "python-starter"
+    adopt(root, "python", apply=True, initialize=True)
+    if missing_directory:
+        shutil.rmtree(root / "tests")
+    else:
+        (root / "tests/test_main.py").unlink()
+
+    result = _run_starter_tests(root)
+
+    assert result.returncode != 0
+    assert "No tests were discovered" in result.stdout + result.stderr
+
+
+def test_python_test_runner_refuses_an_entirely_skipped_suite(tmp_path):
+    root = tmp_path / "python-starter"
+    adopt(root, "python", apply=True, initialize=True)
+    (root / "tests/test_main.py").write_text(
+        "import unittest\n\n"
+        "class SkippedTest(unittest.TestCase):\n"
+        "    @unittest.skip('fixture')\n"
+        "    def test_skipped(self):\n"
+        "        pass\n"
+    )
+
+    result = _run_starter_tests(root)
+
+    assert result.returncode != 0
+    assert "Every discovered test was skipped" in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("setup_scope", ["class", "module"])
+def test_python_test_runner_refuses_suite_skipped_during_setup(tmp_path, setup_scope):
+    root = tmp_path / "python-starter"
+    adopt(root, "python", apply=True, initialize=True)
+    if setup_scope == "class":
+        setup = (
+            "class Behavior(unittest.TestCase):\n"
+            "    @classmethod\n"
+            "    def setUpClass(cls):\n"
+            "        raise unittest.SkipTest('fixture')\n\n"
+        )
+    else:
+        setup = (
+            "def setUpModule():\n"
+            "    raise unittest.SkipTest('fixture')\n\n"
+            "class Behavior(unittest.TestCase):\n"
+        )
+    (root / "tests/test_main.py").write_text(
+        "import unittest\n\n"
+        + setup
+        + "    def test_behavior(self):\n"
+        + "        self.fail('must not run')\n"
+    )
+
+    result = _run_starter_tests(root)
+
+    assert result.returncode != 0
+    assert "Every discovered test was skipped" in result.stdout + result.stderr
+
+
+def test_python_test_runner_accepts_passing_test_mixed_with_setup_skip(tmp_path):
+    root = tmp_path / "python-starter"
+    adopt(root, "python", apply=True, initialize=True)
+    (root / "tests/test_main.py").write_text(
+        "import unittest\n\n"
+        "class Passing(unittest.TestCase):\n"
+        "    def test_behavior(self):\n"
+        "        self.assertTrue(True)\n\n"
+        "class SetupSkipped(unittest.TestCase):\n"
+        "    @classmethod\n"
+        "    def setUpClass(cls):\n"
+        "        raise unittest.SkipTest('fixture')\n\n"
+        "    def test_skipped_by_setup(self):\n"
+        "        self.fail('must not run')\n"
+    )
+
+    result = _run_starter_tests(root)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_python_test_runner_accepts_executed_case_with_skipped_subtests(tmp_path):
+    root = tmp_path / "python-starter"
+    adopt(root, "python", apply=True, initialize=True)
+    (root / "tests/test_main.py").write_text(
+        "import unittest\n\n"
+        "class Subtests(unittest.TestCase):\n"
+        "    def test_cases(self):\n"
+        "        for value in (1, 2):\n"
+        "            with self.subTest(value=value):\n"
+        "                self.skipTest('fixture')\n"
+    )
+
+    result = _run_starter_tests(root)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_python_adoption_preserves_authored_tests_without_starter_assets(tmp_path):
+    root = tmp_path / "existing-python"
+    (root / "tests").mkdir(parents=True)
+    authored = root / "tests/test_main.py"
+    authored.write_text("# team-owned test\n")
+    (root / "pyproject.toml").write_text("# team-owned manifest\n")
+
+    result = adopt(root, "python", apply=True, initialize=False)
+
+    assert result["status"] == "applied"
+    assert authored.read_text() == "# team-owned test\n"
+    assert (root / "pyproject.toml").read_text() == "# team-owned manifest\n"
+    assert not (root / "scripts/check_tests.py").exists()
 
 
 def test_generic_requires_generated_check(tmp_path):
@@ -1126,7 +1396,7 @@ def test_initialized_setup_and_language_check_offline(tmp_path, preset, tool, so
     assert run(config["checks"]["commands"]["language-check"]).returncode != 0
 
 
-@pytest.mark.parametrize("tracker", ["linear", "github-issues"])
+@pytest.mark.parametrize("tracker", ["jira-cloud", "github-issues"])
 def test_explicit_tracker_is_persisted_in_answers(tmp_path, tracker):
     import tomllib
 
@@ -1136,8 +1406,7 @@ def test_explicit_tracker_is_persisted_in_answers(tmp_path, tracker):
     config = tomllib.loads((tmp_path / "ai-dlc.toml").read_text())
     assert config["roles"]["tracker"] == tracker
     assert yaml.safe_load((tmp_path / ".copier-answers.yml").read_text())["tracker"] == tracker
-    if tracker == "github-issues":
-        assert "linear" not in config.get("providers", {})
+    assert set(config.get("providers", {})) == {tracker}
 
 
 def test_unsupported_scaffold_tracker_is_explicit(tmp_path):

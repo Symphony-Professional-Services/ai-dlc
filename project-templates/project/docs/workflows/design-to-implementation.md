@@ -76,8 +76,8 @@ Create a draft with `ai-dlc work new WORK_ID --from-issue REF`, or use explicit
 copies the configured binding roles and issue acceptance bullets when present;
 missing source content and the default specification decision remain explicit
 TODOs. Explicit flags override derived fields. New records are always unreviewed:
-replace TODOs, link the formal artifacts and review the scope before setting
-`reviewed = true` and publishing or starting. Existing records and unsafe IDs
+replace TODOs and link the formal artifacts, then run `ai-dlc work review WORK_ID`
+before publishing or starting. Existing records and unsafe IDs
 are refused without being overwritten; offline drafting creates no mutation state.
 
 Work records accept optional `requirements` and `depends_on` lists, defaulting to
@@ -168,7 +168,7 @@ Retain `docs/design/<work-id>/brief.md`, `rubric.md`,
 sections in a concise record. Stop on the declared budget/plateau/decision boundary
 without inferring success or more authorized rounds. Select an earlier revision
 when its matching evidence qualifies. Hand the selected design, remaining findings
-and behavior requirements to needs-spec and the existing delivery workflow.
+and behavior requirements to spec-from-prd and the existing delivery workflow.
 
 The [calibration protocol](../examples/design-evaluation/calibration.md)
 requires a separately approved experiment and human participation. It remains
@@ -183,10 +183,12 @@ projects pin `@playwright/test` to 1.58.2. Adoption preserves your package manif
 add that exact development dependency and update its lockfile during setup.
 Run dependency setup with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, then explicitly
 install the browser with `npx --no-install playwright install chromium`. Checks
-never install packages or browsers. The required frontend-smoke check exits
-successfully with a skip message until `BASE_URL` names your running app; with
-that URL it visits the root, checks a nonempty title and records a screenshot
-under `.ai-dlc/local/design/smoke/`. A skipped check does not verify the app.
+never install packages or browsers. The required frontend-smoke check fails
+when `BASE_URL` is missing or empty. Start the app and set that URL before running
+`ai-dlc project check --check frontend-smoke`. The check visits the root, requires
+a nonempty title and records a screenshot under `.ai-dlc/local/design/smoke/`.
+Direct execution of the generated Playwright smoke also requires the URL. A
+missing app or browser dependency remains a failure, not successful verification.
 
 Run `ai-dlc design capture --url http://localhost:3000 --viewport 1280x800
 --viewport 390x844 --state ready=#ready` from the project after browser setup.

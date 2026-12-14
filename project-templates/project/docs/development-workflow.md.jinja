@@ -1,14 +1,44 @@
-# AI-DLC development workflow
+# ai-dlc development workflow
 
-This is the project entry point for the AI-DLC lifecycle. It describes stable
+This is the project entry point for the ai-dlc lifecycle. It describes stable
 stages; the [tool map](workflows/tool-map.md) shows which configured provider or
 service currently performs each role. The CLI owns lifecycle mutation; MCP
 exposes only its reviewed work, doctor, and knowledge services.
 
-The selected harness can use installed tools directly. AI-DLC equips it with
+The selected harness can use installed tools directly. ai-dlc equips it with
 environment setup, project structure, guidance, and integration; the services own
 specific validation and completion boundaries. UI/UX is an optional workflow
 within product development, alongside other design and verification methods.
+
+Choose the capabilities and clients this repository needs, select relevant skills
+with `agents.skills`, and keep the team's acceptance commands in `checks.commands`
+and `checks.required`. Generated shared guidance follows selected capabilities;
+local setup and checks do not require tracked delivery.
+
+During edits, run `ai-dlc project check --check CHECK_ID`, repeating `--check` for
+other configured commands. Selection runs in the requested order and can include
+optional commands; combining it with `--no-required` is refused. Focused results
+do not satisfy missing required checks. After integrating the target branch, run
+`ai-dlc project check --required` before merge. New Python starters have syntax
+validation and a standard-library behavior test of their initial output; extend
+that small suite as real behavior is added. Adoption preserves existing authored
+commands and tests instead of selecting a universal test framework for the team.
+Inspect declared setup, checks, test configuration, CI and requirement sources,
+retain unknowns and review the exact requirement/check/prerequisite mapping before
+changing shared configuration. The
+[brownfield behavior-check rehearsal](workflows/brownfield.md#rehearse-a-reviewed-behavior-check)
+owns the external disposable pass, regression-failure and restored-pass procedure,
+the normal-runner `mise` prerequisite and bounded evidence fields.
+
+With an engine supporting portable command records, declare native commands as
+`{ argv = ["python", "scripts/check_tests.py"] }` to pass arguments literally
+without a shell. Existing string commands retain POSIX `sh -c` semantics on every
+platform and require that shell. For an intentionally shell-based Windows check,
+use `{ shell = "powershell", script = "& python scripts/check_tests.py; exit $LASTEXITCODE" }`;
+PowerShell scripts must propagate native exit codes. Setup and verification steps
+accept the same command forms. Checks install nothing and missing executables or
+shells fail visibly. Historical ai-dlc 0.4.0 release assets do not support these
+new records; use a compatible engine before changing an existing project's commands.
 
 Requirements explain outcomes; formal specifications define behavior; tickets
 organize deliverable slices; tasks describe implementation steps. Keep references
@@ -55,9 +85,15 @@ branches to be up to date before merging.
 Finish reads the archived specification from the working checkout, which must be
 exactly the pull request's merge commit with a clean specification tree. Finishing
 right after merge satisfies this from the updated main checkout. When the target
-branch has already moved, add a temporary detached worktree at that merge commit,
-run finish there and remove the worktree afterwards. The blocked reason names the
-expected merge commit and the revision the checkout holds.
+branch has already moved, run `ai-dlc work finish <work-id> --at-merge`. It resolves
+the bound merge, requires that commit locally, and runs ordinary finish in an
+owned detached checkout with the merged project policy and caller's local bindings.
+It preserves caller files and does not fetch or relax completion gates. Cleanup is
+reported separately; inspect retained resources named by recovery instructions
+rather than force-deleting them. Handoff/learning files retain caller-relative
+meaning. As a manual fallback, add a temporary detached worktree at the merge
+commit, run finish there and remove the clean worktree afterwards. Plain finish
+still names the expected merge commit and the revision the checkout holds.
 
 ## Sources of truth
 
@@ -94,7 +130,7 @@ owns shared policy and durable docs. Each machine independently owns its
 binding, including paths, account selection, and environment-variable names.
 Credential values belong only to a password manager, keychain, or process
 environment. Generated Codex and Claude client files remain owned by their
-client configuration, which AI-DLC updates through its ownership rules.
+client configuration, which ai-dlc updates through its ownership rules.
 
 Use `ai-dlc machine status`, `plan`, `apply`, `sync`, and `doctor` to inspect,
 preview, reconcile, update, and diagnose local enrollment. Local CLI and MCP

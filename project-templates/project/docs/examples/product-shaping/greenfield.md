@@ -1,7 +1,7 @@
 # Product brief: Repair cafe arrivals
 
 Synthetic worked example; all inputs below are fictional task fixtures, not
-interviews, verified customer evidence or AI-DLC platform qualification.
+interviews, verified customer evidence or ai-dlc platform qualification.
 
 Input: “Build a beautiful real-time dashboard for our new community repair cafe
 next Saturday. We have no product or task observations. I suspect volunteers lose
@@ -73,7 +73,7 @@ that any solution meets an invented speed or satisfaction target.
 
 Prepare a short walkthrough checklist and ask the organizer to identify a willing
 participant and current process. Exit when RQ-001/RQ-002 evidence supports a
-bounded outcome or shows no worthwhile change. Then revisit scope and needs-spec;
+bounded outcome or shows no worthwhile change. Then revisit scope and spec-from-prd;
 no product implementation or tracker publication follows from this brief alone.
 
 ## Unresolved decisions

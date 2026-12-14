@@ -1,0 +1,189 @@
+{
+  "$defs": {
+    "PullRequestSummary": {
+      "additionalProperties": true,
+      "description": "One pull request as ``knowledge stats`` measures it; read-only, no bodies.",
+      "properties": {
+        "closed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closed At"
+        },
+        "commits_after_first_review": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "commits pushed after the first review; null: unknown",
+          "title": "Commits After First Review"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "files": {
+          "description": "repository-relative paths",
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "first_approval_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First Approval At"
+        },
+        "first_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the pull request's first commit",
+          "title": "First Commit"
+        },
+        "first_push_checks": {
+          "default": "none",
+          "description": "combined checks on the earliest pull request commit that has any",
+          "enum": [
+            "success",
+            "failure",
+            "pending",
+            "none"
+          ],
+          "title": "First Push Checks",
+          "type": "string"
+        },
+        "first_review_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First Review At"
+        },
+        "labels": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Labels",
+          "type": "array"
+        },
+        "merge_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the commit it merged as",
+          "title": "Merge Commit"
+        },
+        "merged_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Merged At"
+        },
+        "number": {
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        },
+        "ready_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "when it was marked ready for review; null: never a draft",
+          "title": "Ready At"
+        },
+        "state": {
+          "description": "closed means closed without merging",
+          "enum": [
+            "open",
+            "merged",
+            "closed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "title",
+        "state",
+        "created_at"
+      ],
+      "title": "PullRequestSummary",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "pull_requests": {
+      "items": {
+        "$ref": "#/$defs/PullRequestSummary"
+      },
+      "title": "Pull Requests",
+      "type": "array"
+    }
+  },
+  "required": [
+    "pull_requests"
+  ],
+  "title": "PullRequestList",
+  "type": "object"
+}

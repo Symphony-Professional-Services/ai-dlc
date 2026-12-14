@@ -12,7 +12,10 @@ def trusted_scm(monkeypatch):
             pass
 
         def merged(self, reference):
-            return {"sha": "trusted-merge", "pr": {"merged": True}}
+            return {
+                "sha": "trusted-merge",
+                "pr": {"merged": True, "html_url": "https://github.com/o/r/pull/1"},
+            }
 
         def ci(self, sha):
             return {"sha": sha, "run_id": 7, "receipt": {"trusted_fixture": True}}
@@ -374,19 +377,19 @@ def test_work_service_from_project_preserves_machine_overlay(tmp_path):
     from ai_dlc.work.workflow import WorkService
 
     (tmp_path / "ai-dlc.toml").write_text(
-        'schema = 4\n[roles]\ntracker = "linear"\n'
-        '[providers.linear]\nteam_id = "team-a"\n'
-        '[providers.linear.statuses]\nin_progress = "doing-a"\nclosed = "done-a"\n'
+        'schema = 4\n[roles]\ntracker = "tickets"\n'
+        '[providers.tickets]\nteam_id = "team-a"\n'
+        '[providers.tickets.statuses]\nin_progress = "doing-a"\nclosed = "done-a"\n'
     )
     directory = tmp_path / ".ai-dlc/work"
     directory.mkdir(parents=True)
     (directory / "one.toml").write_text(
         'schema=1\nid="one"\ntitle="One"\nscope="small"\nrequires_spec=false\n'
         'spec_reason="Regression"\nacceptance=["Bound"]\nreviewed=true\n'
-        '[providers]\ntracker="linear"\n'
+        '[providers]\ntracker="tickets"\n'
     )
     machine = tmp_path / "machine.toml"
-    machine.write_text('schema = 4\n[providers.linear]\ntoken_env = "LINEAR_MACHINE_TOKEN"\n')
+    machine.write_text('schema = 4\n[providers.tickets]\ntoken_env = "TICKETS_MACHINE_TOKEN"\n')
 
     service = WorkService.from_project(
         tmp_path,
@@ -1056,7 +1059,7 @@ def test_provider_workspace_drift_is_blocked(tmp_path):
 
     work(tmp_path)
     tracker = Tracker()
-    config = {"providers": {"fake": {"kind": "linear", "team_id": "original"}}}
+    config = {"providers": {"fake": {"kind": "jira-cloud", "team_id": "original"}}}
     service = WorkService(
         tmp_path, config, state_path=tmp_path / "state", registry=Registry(tracker)
     )
@@ -1380,6 +1383,7 @@ def test_revision_mismatch_names_both_revisions_and_the_remedy(tmp_path):
     reason = str(failure.value)
     assert merged in reason and head in reason
     assert "git worktree add --detach" in reason
+    assert "ai-dlc work finish one --at-merge" in reason
 
 
 def test_dirty_tree_at_the_merged_revision_is_a_distinct_reason(tmp_path, monkeypatch):
@@ -2361,7 +2365,10 @@ def test_pr_opens_once_links_the_url_and_commits_the_record(tmp_path):
     assert scm.pull_requests == [
         {
             "title": "One",
-            "body": "## Scope\n\nsmall\n\n## Acceptance\n\n- Tests pass\n",
+            "body": (
+                "## Scope\n\nsmall\n\n## Acceptance\n\n- Tests pass\n"
+                "\nWork-Session: aidlc1:1:one:\n"
+            ),
             "base": "main",
             "head": "work/one",
         }
@@ -2381,6 +2388,23 @@ def test_pr_opens_once_links_the_url_and_commits_the_record(tmp_path):
     assert git("rev-parse", "HEAD") == head
 
 
+def test_pr_body_collects_locally_logged_session_keys_without_tracked_writes(tmp_path):
+    from ai_dlc.work.session_key import SessionKey, log_session
+
+    service, scm, git = started_service(tmp_path)
+    log_session(tmp_path, SessionKey("1", "one", "s1"))
+    log_session(tmp_path, SessionKey("1", "one", "s2"))
+    # Only local state appears (adopted projects ignore it); no tracked file changed.
+    assert git("status", "--porcelain") == "?? .ai-dlc/local/"
+
+    service.pr("one")
+
+    assert scm.pull_requests[0]["body"].endswith(
+        "- Tests pass\n\nWork-Session: aidlc1:1:one:s1\nWork-Session: aidlc1:1:one:s2\n"
+    )
+    assert "sessions" not in service.load("one")
+
+
 def test_pr_closes_the_issue_only_for_a_bare_github_issue_number(tmp_path):
     config = {
         "providers": {"fake": {"kind": "github-issues"}},
@@ -2391,7 +2415,9 @@ def test_pr_closes_the_issue_only_for_a_bare_github_issue_number(tmp_path):
     service.pr("one")
 
     assert scm.pull_requests[0]["base"] == "trunk"
-    assert scm.pull_requests[0]["body"].endswith("- Tests pass\n\nCloses #1\n")
+    assert scm.pull_requests[0]["body"].endswith(
+        "- Tests pass\n\nCloses #1\n\nWork-Session: aidlc1:1:one:\n"
+    )
 
 
 def test_pr_retry_after_a_lost_response_reuses_the_journaled_pull_request(tmp_path):

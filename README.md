@@ -1,239 +1,132 @@
-![AI-DLC — A consistent workflow. Your tools.](docs/assets/ai-dlc-banner.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/banner-dark.svg">
+  <img alt="ai-dlc: one pinned machine profile, one workflow for people and agents, a finish that needs merged evidence." src="docs/assets/brand/banner-light.svg" width="960" height="320">
+</picture>
 
-# AI-DLC
+# ai-dlc
 
-**Portable development setup and workflows for people and coding agents.**
+**Every developer's machine is set up differently, and every coding agent closes tickets on
+its own idea of "done".** ai-dlc pins every machine to one profile and gives agents one workflow
+in Claude Code or Codex. It closes a ticket only when the merged commit has a passing CI receipt.
 
-AI-DLC brings project setup, agent guidance, specifications, tickets, documentation,
-and verification into one repository-owned workflow. Work in Claude Code or Codex,
-keep your preferred tools, and carry the same configuration across machines.
-You and your agent do the development; AI-DLC prepares the environment and checks
-the evidence needed to finish the work.
+Docs site: <https://sean-koval.github.io/ai-dlc/> · Part of the
+[agent factory](https://sean-koval.github.io/agent-factory/) (Define / Run / Judge / Govern, and ai-dlc
+as Setup).
 
-## Main features
+> **Scope freeze (2026-10).** ai-dlc is a local workflow, machine-provisioning and
+> work-lifecycle tool. Features outside the in-scope list in
+> [ADR 0001](https://sean-koval.github.io/ai-dlc/decisions/0001-refocus-ai-dlc/) are frozen; bug fixes are welcome.
+> `ai-dlc eval` moved to flightdeck.
 
-- **Repeatable setup.** Versioned profiles select runtimes, tools, and personal
-  agent settings. Each machine keeps its own paths and account bindings.
-- **Project scaffolding and updates.** Start or adopt a generic, Python, Node, or
-  Rust project. Copier templates provide shared instructions, documentation,
-  setup commands, and checks, with previews for adoption and updates.
-- **Shared agent guidance.** Render project instructions, skills, hooks, and MCP
-  configuration for supported clients. Subscribe to pinned team repositories,
-  filter by role or tag, and import supported Tencent teamai layouts.
-- **Tickets connected to delivery.** Bind reviewed scope and specifications to a
-  ticket, branch, and PR. Completion verifies the merged revision and its CI
-  receipts before closing the ticket.
-- **Repository docs and private knowledge.** Search project documents, review
-  documentation impact, and check ownership and links. Connect canonical project
-  docs to an existing Obsidian vault while keeping personal notes separate.
-- **Engagement and design workflows.** Scaffold seven-stage forward-deployed
-  engineering (FDE) engagement docs with local stage checks. Optional frontend tooling captures Playwright evidence
-  for design review.
+## See it work
 
-## How the tools fit together
+Enroll a machine from a pinned profile (preview, apply, status). Each recording opens on its
+finished session, replays once and holds its last frame:
 
-```mermaid
-flowchart LR
-    Scope["Shape<br/>Scope, specs, ticket"] --> Build["Build<br/>Agent, branch, PR"]
-    Build --> Verify["Verify<br/>Checks, review, merge"]
-    Verify --> Finish["Finish<br/>Merged CI, close ticket"]
-```
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/front/enroll-phone.svg" width="379" height="265">
+  <img alt="machine enroll previews and applies a profile; machine status reports the pinned commit and one unbound credential" src="docs/assets/front/enroll.svg" width="691" height="435">
+</picture>
 
-| Tool | Responsibility |
-| --- | --- |
-| **AI-DLC CLI + local MCP server** | Setup, configuration rendering, work records, document tools, and completion gates. MCP exposes selected services to agents; machine mutations stay in the CLI. |
-| **Claude Code / Codex** | Interactive development using shared instructions and skills for discovery, PRDs, specifications, and handoffs. |
-| **uv + mise** | Python environments and dependencies, pinned runtimes, and delegated tool installation. |
-| **Copier** | Project templates, recorded template versions, and staged updates. |
-| **OpenSpec** | Formal requirements, scenarios, and archived changes when the work needs a specification. |
-| **GitHub Issues + Projects / GitHub Actions** | Ticket identity and planning, PR review and merge, and CI evidence. |
-| **Obsidian** | Private continuity notes and navigation to canonical repository documents. |
+Take one piece of work from a reviewed record to a closed ticket. GitHub and its CI are a
+local stand-in ([`demo_provider.py`](docs/assets/front/demo_provider.py)) that speaks the
+provider contract. The gates below check a real local merge and the receipt `project check`
+wrote:
 
-Provider roles are configurable. GitHub Issues + Projects is the recommended
-tracker with recorded live evidence; Linear is also supported. Jira Cloud and
-Plane adapters are available, with live workflow qualification still pending.
-For agent access, register `ai-dlc mcp serve --root /absolute/path/to/project`
-as a stdio MCP server in your client. See the [tool map](docs/workflows/tool-map.md)
-for available commands, MCP tools, and skills.
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/front/work-phone.svg" width="379" height="418">
+  <img alt="work finish refuses until the PR is merged, then verifies the CI receipt and closes issue 42" src="docs/assets/front/work.svg" width="691" height="435">
+</picture>
+
+## What it looks like
+
+The workflow plugin's skills, as Claude Code lists them, and the checks a project requires:
+
+![Claude Code lists the ai-dlc-workflow plugin: twelve skills and three hooks](docs/assets/front/plugin-skills.svg)
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/front/project-check-phone.svg" width="379" height="435">
+  <img alt="ai-dlc project check --required in the demo project: a clean tree and every required check passing" src="docs/assets/front/project-check.svg" width="691" height="418">
+</picture>
+
+## Where it sits
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/front/suite-light.svg">
+  <img alt="ai-dlc on the developer machine, GitHub as tracker and CI, and the workflow plugin pinned by the team harness." src="docs/assets/front/suite-dark.svg">
+</picture>
+
+ai-dlc does not run agents in the cloud or judge harnesses. hangar renders and runs
+sandboxes, flightdeck evaluates, and ai-dlc authors the one optional plugin they pin.
+Read more in the [hangar docs](https://sean-koval.github.io/hangar/), the
+[flightdeck docs](https://sean-koval.github.io/flightdeck/) and the
+[example team harness](https://github.com/Sean-Koval/team-harness), which pins this plugin.
+
+## Use cases
+
+- **A new engineer is productive on day one.** They enroll their laptop from the team's
+  profile at a reviewed tag. They get everyone's runtimes, Claude Code and Codex settings and
+  named credentials, with their own paths and accounts. `machine status` shows
+  what drifted later.
+- **An agent cannot declare victory early.** A developer and their agent take an issue
+  through `work start` and `work pr`; `work finish` refuses until the PR is merged into the
+  target branch and that merge commit has a passing CI receipt, then closes the issue.
+- **A team measures whether its workflow helps.** The maintainer publishes the workflow
+  plugin into the team harness (`scripts/publish_workflow_plugin.py`), off in `stable` and on
+  in `candidate`. flightdeck compares agent runs with and without it.
 
 ## Get started
 
-**Choose an installation:** [v0.4.0](https://github.com/Sean-Koval/ai-dlc/releases/tag/v0.4.0)
-is the published release; follow the [verified release installation steps](docs/runbooks/release-publication.md#install-from-a-release).
-The team-source imports and FDE scaffold described here were added after that
-release. Use a source checkout for those features:
+Needs git and curl on macOS or Linux (native Windows is not supported yet). These commands
+take a fresh machine to a project whose required checks pass:
 
 ```sh
 git clone https://github.com/Sean-Koval/ai-dlc.git
 cd ai-dlc
 sh scripts/bootstrap.sh --source
-```
-
-Bootstrap needs a POSIX shell, curl, CA certificates, tar, and standard platform
-utilities. It installs pinned uv, Python, and mise, prepares this checkout, and
-prints the directories to add to `PATH`; no preinstalled Python or Node is needed.
-Use the printed checkout-specific path when another AI-DLC installation exists.
-
-After activating those paths, verify the checkout:
-
-```sh
+export PATH="$HOME/.local/share/ai-dlc/bootstrap/bin:$PATH"
+ai-dlc project init ~/demo-app
+cd ~/demo-app
+git init -q
+ai-dlc project setup --root .
+git add -A
+git commit -qm "chore: initialize with ai-dlc"
 ai-dlc project check --required
-ai-dlc doctor
 ```
 
-### Create or adopt a project
+Bootstrap installs pinned uv, Python and mise; no preinstalled Python or Node is needed.
+[Get started](https://sean-koval.github.io/ai-dlc/workflows/get-started/) covers existing work
+repositories and contributing; [Configure a project](https://sean-koval.github.io/ai-dlc/workflows/configure/) covers GitHub and profiles.
+
+Try the workflow plugin in Claude Code from this checkout. It is off by default, so enable it
+for the session; adding `plugin list` after the same flags should report `Status: √ loaded`:
 
 ```sh
-# Create a Python project with the GitHub tracker selected.
-ai-dlc project init my-project --preset python --tracker github-issues
-
-# Or preview adding AI-DLC to an existing repository.
-ai-dlc project adopt --root /path/to/repo --preset generic --tracker github-issues
-# Repeat the adoption command with --apply to write the reviewed changes.
+claude --plugin-dir plugins/ai-dlc-workflow --settings '{"enabledPlugins":{"ai-dlc-workflow@inline":true}}'
+claude --plugin-dir plugins/ai-dlc-workflow --settings '{"enabledPlugins":{"ai-dlc-workflow@inline":true}}' plugin list
 ```
 
-Run `ai-dlc project setup` and `ai-dlc project check --required` from the new
-project. Choose `generic`, `python`, `node`, or `rust`; optional capabilities
-include `backend` contract checks and `frontend` browser smoke tests.
+## Features
 
-Projects created with the released engine carry its release manifest for their
-own bootstrap and CI. Source-generated projects need a published
-`bootstrap/release.sh` before release-mode bootstrap; see the
-[release guide](docs/runbooks/release-publication.md#install-from-a-release).
+| Feature | What you get | Read more |
+| --- | --- | --- |
+| Machine enrollment | Versioned profiles pin runtimes, tools, agent clients and named credentials; each machine keeps its own paths and accounts | [Machine enrollment](https://sean-koval.github.io/ai-dlc/runbooks/machine-enrollment/) |
+| Project scaffolding | `project init` / `project adopt` for generic, Python, Node or Rust repositories, with setup steps and required checks | [Get started](https://sean-koval.github.io/ai-dlc/workflows/get-started/) |
+| Workflow plugin | Guidance, twelve skills and CLI-optional safety hooks for Claude Code, with a Codex form; off by default | [Workflow plugin](https://sean-koval.github.io/ai-dlc/workflows/workflow-plugin/) |
+| Work lifecycle | Reviewed work records bind an issue, branch, specification and PR; `work finish` gates on the merge and its CI receipt | [Development workflow](https://sean-koval.github.io/ai-dlc/development-workflow/) |
+| Receipts | `project check --required` runs the team's checks and writes a receipt bound to the commit | [Release verification](https://sean-koval.github.io/ai-dlc/release-verification/) |
+| Documentation upkeep | Catalog, impact review, dispositions and a docs gate; decision records with knowledge-note frontmatter | [Project documentation](https://sean-koval.github.io/ai-dlc/design/project-documentation/) |
+| Agent access | `ai-dlc mcp serve` exposes reviewed work, documentation and knowledge tools to agents | [Workflow tool map](https://sean-koval.github.io/ai-dlc/workflows/tool-map/) |
+| Providers | GitHub Issues + Projects (default), Jira Cloud, OpenSpec, Obsidian | [Architecture](https://sean-koval.github.io/ai-dlc/architecture/) |
 
-### Connect tools and configure the project
+The front-page recordings and screens are generated by
+[`docs/assets/front/build.py`](docs/assets/front/build.py), which runs the real CLI; CI
+fails when they are stale.
 
-The generated `ai-dlc.toml` owns shared policy. For example, these sections select
-providers and the repository whose merge/CI evidence must be checked:
+## Read next
 
-```toml
-[roles]
-specs = "openspec"
-tracker = "github-issues"
-knowledge = "obsidian"
-scm = "github"
-deploy = "none"
-agent-client = ["claude-code", "codex"]
-
-[scm]
-repository = "your-org/your-project"
-workflow = "verify.yml"
-target_branch = "main"
-```
-
-Authenticate the GitHub CLI with access to your repository and Project. Then
-preview the connection and apply its saved choices from the project root:
-
-```sh
-ai-dlc provider connect github-issues --plan-file .ai-dlc/local/github-project.json
-ai-dlc provider connect github-issues --plan-file .ai-dlc/local/github-project.json --apply
-ai-dlc agents render --apply
-ai-dlc project readiness
-```
-
-Connection apply can create or reuse a GitHub Project; inspect the preview first.
-Readiness checks local requirements; `doctor` also inspects configured provider
-health. See [GitHub setup](docs/github-ticket-setup.md) for existing Projects,
-custom statuses, and issues-only mode.
-
-| Configuration | Where it belongs |
-| --- | --- |
-| Shared providers, setup, checks, gates, agent guidance | Project `ai-dlc.toml`, `.mise.toml`, and repository files |
-| Portable tools, personal agent preferences, team subscriptions | Private `ai-dlc-profile.toml` repository |
-| Local paths, account selections, credential environment-variable names | Machine binding; use `--machine` where supported |
-| Secret values | Password manager, keychain, or injected process environment; never Git |
-
-### Carry preferences and team guidance across machines
-
-Enroll a private profile repository at a reviewed tag or advertised Git ref.
-Use the same revision on another machine with its own machine ID:
-
-```sh
-ai-dlc machine enroll SOURCE --profile-id my-development --machine-id laptop --ref v1
-# Review the plan, then repeat with --apply.
-ai-dlc machine status
-```
-
-Add reviewed team subscriptions to that profile:
-
-```toml
-[[sources]]
-id = "engineering"
-git = "https://example.com/team/practices.git"
-ref = "main"
-tags = ["review"]
-layout = "ai-dlc" # Use "teamai" for the supported teamai reader.
-```
-
-Enrollment locks exact source commits and content digests. `ai-dlc machine sync`
-previews newer revisions; `ai-dlc machine sync --apply` activates them. Render the
-updated guidance into a project with `ai-dlc agents render --apply --root PATH`.
-AI-DLC preserves unrelated client settings and refuses collisions or edits to
-owned outputs. See [machine enrollment](docs/runbooks/machine-enrollment.md) for
-profile setup, role/tag selection, personal MCP servers, and source restrictions.
-
-## Example workflows
-
-### Take a ticket through delivery
-
-With tracker and SCM connections configured, draft work from an existing issue:
-
-```sh
-ai-dlc work new improve-setup --from-issue 42
-```
-
-Review `.ai-dlc/work/improve-setup.toml`: set scope and acceptance criteria,
-decide whether a specification is required, link it when needed, and set
-`reviewed = true`. Then:
-
-```sh
-ai-dlc work publish improve-setup
-ai-dlc work start improve-setup
-# Implement, commit, and update the affected documentation.
-ai-dlc project check --required
-# If this work requires OpenSpec, finalize it with work archive before review.
-# Push the bound branch before opening its PR.
-ai-dlc work pr improve-setup
-# Push the work-record link commit created by work pr, then review and merge.
-```
-
-From a checkout at the merge commit, after CI succeeds, run
-`ai-dlc work finish improve-setup`. This validates the required specification,
-PR merge, and exact merged-revision CI evidence, plus configured deployment gates.
-`work status` is a local inspection, not a fresh tracker read.
-
-### Keep project documents useful
-
-```sh
-ai-dlc docs init                  # Preview missing navigation.
-ai-dlc docs check                 # Inspect ownership, coverage, and links.
-ai-dlc docs search "authentication"
-ai-dlc docs review --base origin/main
-```
-
-Use reviewed dispositions and `ai-dlc docs gate` to keep documentation current
-with a change. Project-document access covers repository files; private vault
-access uses separate knowledge tools. The [documentation guide](project-templates/project/docs/documentation-guide.md)
-covers review, MCP search/read, and optional Obsidian portals and mounts.
-
-### Start an FDE engagement
-
-```sh
-ai-dlc fde scaffold customer-delivery --title "Customer delivery" --dry-run
-ai-dlc fde scaffold customer-delivery --title "Customer delivery"
-ai-dlc fde check customer-delivery
-```
-
-This creates a charter and Discover → Frame → Design → Build → Deploy → Enable →
-Expand landing pages under `docs/fde_engagements/`. Stage checks require earlier
-exit criteria and recorded evidence before downstream activation. See the
-[FDE guide](docs/runbooks/fde-documents.md) for configuration and stage metadata.
-Confluence publication and synchronization remain unimplemented.
-
-## Go deeper
-
-- [Architecture](docs/architecture.md) — services, configuration layers, and extension points.
-- [Development workflows](docs/development-workflow.md) — discovery, greenfield, brownfield, and design review.
-- [Machine enrollment](docs/runbooks/machine-enrollment.md) — profiles, team sources, client configuration, and troubleshooting.
-- [Verification status](docs/release-verification.md) — platform/provider evidence and remaining qualification gaps, including Antigravity and hosted execution.
-- [Documentation map](docs/index.md) — the full guide index.
+- [Get started](https://sean-koval.github.io/ai-dlc/workflows/get-started/): setup routes, then configuration, the plugin and example workflows.
+- [Architecture](https://sean-koval.github.io/ai-dlc/architecture/): services, configuration layers and extension points.
+- [Development workflow](https://sean-koval.github.io/ai-dlc/development-workflow/): discovery, greenfield, brownfield and design review.
+- [Release verification](https://sean-koval.github.io/ai-dlc/release-verification/): platform and provider evidence and the remaining qualification gaps.
+- [Docs home](https://sean-koval.github.io/ai-dlc/): every page the site publishes.

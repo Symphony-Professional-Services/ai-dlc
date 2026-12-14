@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import tomllib
+from contextlib import ExitStack
 from pathlib import Path
 
 import copier
@@ -68,6 +69,8 @@ def _ignore(root: Path):
 
 def checkout_files(root: Path) -> dict[str, bytes]:
     """Snapshot every regular file under root that template staging may replace."""
+    if os.name == "nt":
+        return _checkout_windows(root)
     result = {}
     exclude = _ignore(root)
     for directory, dirs, names in os.walk(root, followlinks=False):
@@ -80,44 +83,79 @@ def checkout_files(root: Path) -> dict[str, bytes]:
     return result
 
 
+def _checkout_windows(root: Path) -> dict[str, bytes]:
+    from ai_dlc import _windows_storage as storage
+
+    root = Path(os.path.abspath(root))
+    result: dict[str, bytes] = {}
+    with ExitStack() as guards:
+        try:
+            guards.enter_context(storage.guarded_path(root))
+        except FileNotFoundError:
+            return result
+        exclude = _ignore(root)
+
+        def visit(directory: Path) -> None:
+            with os.scandir(directory) as entries:
+                children = list(entries)
+            excluded = exclude(directory, [entry.name for entry in children])
+            for entry in children:
+                if entry.name in excluded:
+                    continue
+                path = directory / entry.name
+                if entry.is_dir(follow_symlinks=False):
+                    guards.enter_context(storage.guarded_path(path))
+                    visit(path)
+                else:
+                    result[path.relative_to(root).as_posix()] = storage.safe_read(path)
+
+        visit(root)
+    return result
+
+
 def apply_files(root: Path, before: dict, after: dict) -> list[str]:
-    """Write the staged snapshot, restoring the previous one if any write fails."""
+    """Reuse owned render publication and recovery instead of overwriting late edits."""
+    from ai_dlc.harness.agents import _apply_render_transaction, _RenderState
+    from ai_dlc.harness.windows_render import WindowsRenderState
+    from ai_dlc.locking import project_write_lock
+
     changed = sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
-    # Recheck the checkout after staging, before writing anything.
-    if checkout_files(root) != before:
-        raise ValueError("Checkout changed during template staging; retry")
-    for name in changed:
-        inside(root, name)
-    try:
-        for name in changed:
-            path = root / name
-            if name in after:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with tempfile.NamedTemporaryFile(
-                    dir=path.parent, prefix=".ai-dlc-", delete=False
-                ) as stream:
-                    temp = Path(stream.name)
-                    stream.write(after[name])
-                temp.chmod(path.stat().st_mode & 0o777 if path.exists() else 0o644)
-                temp.replace(path)
-            else:
-                path.unlink()
-    except Exception:
-        for name in changed:
-            path = root / name
-            if name in before:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(before[name])
-            else:
-                path.unlink(missing_ok=True)
-        raise
+    removed = [name for name in changed if name not in after]
+    with project_write_lock(root):
+        if checkout_files(root) != before:
+            raise ValueError("Checkout changed during template staging; retry")
+        if os.name == "nt":
+            with WindowsRenderState(root) as state:
+                for name in before.keys() | after.keys():
+                    if state.read(name) != before.get(name):
+                        raise ValueError("Checkout changed during template staging; retry")
+                state.apply(after, removed, changed)
+        else:
+            from ai_dlc.harness import workflow_bundles as bundle_fs
+
+            absolute = Path(os.path.abspath(root))
+            with bundle_fs._directory_descriptor(absolute.parent) as parent:
+                descriptor = bundle_fs._open_project_root(parent, absolute.name, absolute.lstat())
+                unix_state = _RenderState(absolute, parent, descriptor)
+                try:
+                    for name in before.keys() | after.keys():
+                        if unix_state.read(name) != before.get(name):
+                            raise ValueError("Checkout changed during template staging; retry")
+                    _apply_render_transaction(unix_state, after, removed, changed)
+                finally:
+                    unix_state.close()
+                    os.close(descriptor)
     return changed
 
 
-def plan_toolset(*, capabilities=None, providers=None, agent_clients=None) -> dict:
+def plan_toolset(
+    *, capabilities=None, providers=None, agent_clients=None, allow_unsupported=False
+) -> dict:
     """Pure declared selection; no account identity, remote access or destination writes."""
+    from ai_dlc.errors import RefusedError
     from ai_dlc.harness.agents import CLIENT_SKILL_DIRECTORIES
     from ai_dlc.provider_definitions import DEFINITIONS
+    from ai_dlc.providers import refuse_removed_kind
 
     capabilities = list(CAPABILITIES if capabilities is None else dict.fromkeys(capabilities))
     if set(capabilities) - set(CAPABILITIES + OPTIONAL_CAPABILITIES):
@@ -128,10 +166,16 @@ def plan_toolset(*, capabilities=None, providers=None, agent_clients=None) -> di
     for role, provider in providers.items():
         if role not in capabilities:
             raise ValueError(f"{role.title()} selection requires the {role} capability")
+        refuse_removed_kind(provider)
         definition = DEFINITIONS.get(provider)
         if definition is None or role not in definition.roles:
             raise ValueError(
                 f"Unsupported {role} scaffold: {provider}; custom providers remain configurable"
+            )
+        if not definition.supported and not allow_unsupported:
+            raise RefusedError(
+                f"The {provider} {role} adapter is unsupported and unqualified; pass "
+                "--allow-unsupported to scaffold it anyway"
             )
     if agent_clients is not None and "agent-client" not in capabilities:
         raise ValueError("Client selection requires the agent-client capability")
@@ -142,7 +186,7 @@ def plan_toolset(*, capabilities=None, providers=None, agent_clients=None) -> di
         raise ValueError("Unsupported agent client")
     defaults = {
         "specs": "openspec",
-        "tracker": "linear",
+        "tracker": "github-issues",
         "knowledge": "obsidian",
         "scm": "github",
         "deploy": "none",
@@ -166,7 +210,7 @@ def plan_toolset(*, capabilities=None, providers=None, agent_clients=None) -> di
             }
         if not definition.lifecycle_available:
             limitations.append(
-                f"{definition.kind}: AI-DLC {role} lifecycle adapter is unavailable; native tools do not enable tracked-work operations."
+                f"{definition.kind}: ai-dlc {role} lifecycle adapter is unavailable; native tools do not enable tracked-work operations."
             )
     return {"roles": roles, "providers": settings, "limitations": limitations}
 
@@ -205,6 +249,7 @@ def adopt(
     docs_preset: str | None = None,
     link_vault: bool = False,
     vault: Path | str | None = None,
+    allow_unsupported: bool = False,
 ) -> dict:
     from ai_dlc.documentation.moc import PRESETS, plan_documents
 
@@ -218,10 +263,13 @@ def adopt(
     if "frontend" in capabilities and preset != "node":
         raise ValueError("The frontend capability requires the node preset")
     toolset = plan_toolset(
-        capabilities=capabilities, providers=providers, agent_clients=agent_clients
+        capabilities=capabilities,
+        providers=providers,
+        agent_clients=agent_clients,
+        allow_unsupported=allow_unsupported,
     )
-    tracker = toolset["roles"].get("tracker", "linear")
-    root = Path(root).resolve()
+    tracker = toolset["roles"].get("tracker", "github-issues")
+    root = Path(os.path.abspath(root)) if os.name == "nt" else Path(root).resolve()
     source = template_source or str(assets("project-templates"))
     before = checkout_files(root)
     with tempfile.TemporaryDirectory(prefix="ai-dlc-adopt-") as temporary:
@@ -316,6 +364,18 @@ def adopt(
             "template_source": source,
             "local_source": "://" not in source,
             "release_manifest": "included" if manifest is not None else "absent",
+            # Rendering depends on the machine's enrolled sources and execution target, so
+            # setup renders; until then the scaffold's `generated` check reports stale files.
+            **(
+                {
+                    "next": f"Run `ai-dlc project setup --root {root}` to run setup steps "
+                    "and render agent configuration, commit the result, then run "
+                    "`ai-dlc project check --required`; the generated check fails until "
+                    "setup renders."
+                }
+                if apply
+                else {}
+            ),
         }
 
 
@@ -343,7 +403,8 @@ def _validate_toolset_answers(content: bytes) -> None:
         raise ValueError("Copier client selections must be a string list")
     # Answers retain defaults even for disabled capabilities; validate the declared
     # choices without treating those retained defaults as new capability requests.
-    selected = plan_toolset(providers=providers, agent_clients=clients)
+    # Recorded answers already chose their adapter; only new scaffolds require opt-in.
+    selected = plan_toolset(providers=providers, agent_clients=clients, allow_unsupported=True)
     if "tracker_settings" in answers:
         settings = answers["tracker_settings"]
         tracker = selected["roles"]["tracker"]
@@ -356,14 +417,22 @@ def _validate_toolset_answers(content: bytes) -> None:
 
 
 def sync(root: Path, apply: bool = False, *, vcs_ref: str | None = None) -> dict:
-    root = Path(root).resolve()
+    root = Path(os.path.abspath(root)) if os.name == "nt" else Path(root).resolve()
     before = checkout_files(root)
     if ".copier-answers.yml" not in before:
         raise ValueError("Adopt a versioned Copier template before sync")
     _validate_toolset_answers(before[".copier-answers.yml"])
     with tempfile.TemporaryDirectory(prefix="ai-dlc-sync-") as temporary:
         stage = Path(temporary).resolve() / "project"
-        shutil.copytree(root, stage, ignore=_ignore(root), symlinks=True)
+        if os.name == "nt":
+            # Stage the guarded snapshot rather than traversing the checkout a second time.
+            stage.mkdir()
+            for name, body in before.items():
+                destination = stage.joinpath(*name.split("/"))
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(body)
+        else:
+            shutil.copytree(root, stage, ignore=_ignore(root), symlinks=True)
         for args in [
             ("init",),
             ("add", "."),

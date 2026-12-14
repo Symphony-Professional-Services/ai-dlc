@@ -1,0 +1,22 @@
+{
+  "author": {
+    "name": "AI-DLC contributors"
+  },
+  "defaultEnabled": false,
+  "description": "ai-dlc workflow guidance, team skills and CLI-optional safety hooks; opt in per session or settings scope.",
+  "displayName": "ai-dlc workflow",
+  "keywords": [
+    "workflow",
+    "skills",
+    "hooks",
+    "ai-dlc"
+  ],
+  "license": "MIT",
+  "metadata": {
+    "content_digest": "sha256:94da36f23b1e1208b4dc697e714bb43e803f4af1981a3575fb6d672d70f63c51",
+    "source": "Sean-Koval/ai-dlc/plugins/ai-dlc-workflow"
+  },
+  "name": "ai-dlc-workflow",
+  "repository": "https://github.com/Sean-Koval/ai-dlc",
+  "version": "0.4.0-r11"
+}

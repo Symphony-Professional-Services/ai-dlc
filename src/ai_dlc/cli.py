@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tomllib
 from contextlib import contextmanager
 from pathlib import Path
+from subprocess import CalledProcessError
 from typing import Annotated
 
 import typer
@@ -37,12 +37,15 @@ profile = typer.Typer(no_args_is_help=True)
 setup = typer.Typer(no_args_is_help=True)
 machine = typer.Typer(no_args_is_help=True)
 knowledge = typer.Typer(no_args_is_help=True)
+knowledge_records = typer.Typer(
+    no_args_is_help=True, help="Knowledge records through the knowledge role's provider."
+)
+work_hooks = typer.Typer(
+    no_args_is_help=True, help="Opt-in Git hooks for work: the Work-Session commit trailer."
+)
 provider = typer.Typer(no_args_is_help=True)
 mcp = typer.Typer(no_args_is_help=True)
 design = typer.Typer(no_args_is_help=True)
-evaluation = typer.Typer(
-    no_args_is_help=True, help="Maintainer end-to-end evaluation: plan, run and report."
-)
 for name, group in [
     ("project", project),
     ("docs", docs),
@@ -56,10 +59,11 @@ for name, group in [
     ("provider", provider),
     ("mcp", mcp),
     ("design", design),
-    ("eval", evaluation),
 ]:
     app.add_typer(group, name=name)
 agents.add_typer(agent_bundle, name="bundle")
+knowledge.add_typer(knowledge_records, name="records")
+work.add_typer(work_hooks, name="hooks")
 
 
 def emit(value):
@@ -83,11 +87,104 @@ def service_call():
         raise typer.Exit(getattr(exc, "exit_code", 2)) from None
 
 
+# Failures the console entry point reports in one line instead of a traceback. Other
+# exception types are bugs and keep their traceback.
+REPORTED_FAILURES = (AiDlcError, OSError, RuntimeError, ValueError, CalledProcessError)
+TRACEBACK_ENV = "AI_DLC_TRACEBACK"
+
+
+def describe_failure(exc: BaseException) -> str:
+    """One line for an expected failure, naming the next step where ai-dlc knows it."""
+    if isinstance(exc, FileNotFoundError) and Path(str(exc.filename or "")).name == "ai-dlc.toml":
+        root = Path(str(exc.filename)).parent
+        return (
+            f"no ai-dlc.toml in {root.resolve()}; run this inside an ai-dlc project "
+            "or pass --root PATH"
+        )
+    if isinstance(exc, CalledProcessError):
+        command = exc.cmd if isinstance(exc.cmd, str) else " ".join(map(str, exc.cmd))
+        return f"command failed with exit status {exc.returncode}: {command}"
+    return str(exc) or type(exc).__name__
+
+
+def run() -> None:
+    """Console entry point: report expected failures on one line.
+
+    The exit status stays 1, as for any uncaught exception, so scripts and the hook
+    contract (2 means deny) see no change. Set AI_DLC_TRACEBACK=1 for the traceback.
+    """
+    try:
+        app()
+    except (typer.Exit, typer.Abort):
+        # Click's own exits derive from RuntimeError; they already carry their status.
+        raise
+    except REPORTED_FAILURES as exc:
+        if os.environ.get(TRACEBACK_ENV):
+            raise
+        typer.echo(f"Error: {describe_failure(exc)}", err=True)
+        for note in getattr(exc, "__notes__", ()):
+            typer.echo(note, err=True)
+        typer.echo(f"Set {TRACEBACK_ENV}=1 to see the traceback.", err=True)
+        raise SystemExit(1) from None
+
+
+@contextmanager
+def typed_refusals():
+    """Report ai-dlc's own typed failures cleanly; other exceptions keep their behavior."""
+    try:
+        yield
+    except AiDlcError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(exc.exit_code) from None
+
+
 def conclude(result) -> None:
     """Emit a completed service result and map its envelope to the exit status."""
     emit(result)
     if not succeeded(result):
         raise typer.Exit(1)
+
+
+def conclude_summary(result, render, as_json: bool) -> None:
+    """Like :func:`conclude`, but a person at a terminal reads a short summary (KAN-364).
+
+    ``--json``, and any output that is piped or captured, keeps the JSON unchanged.
+    """
+    if as_json or not _stdout_is_terminal():
+        conclude(result)
+        return
+    typer.echo(render(result), nl=False)
+    if not succeeded(result):
+        raise typer.Exit(1)
+
+
+def _explicit_option(context: typer.Context, name: str) -> bool:
+    source = context.get_parameter_source(name)
+    return source is not None and source.name == "COMMANDLINE"
+
+
+def _reject_doctor_extras(context: typer.Context, *, safe: bool) -> None:
+    if not context.args:
+        return
+    if safe:
+        raise typer.BadParameter("Unexpected extra arguments.")
+    context.fail(f"Got unexpected extra argument(s) ({' '.join(context.args)})")
+
+
+def _collect_effective_report(root: Path, *, probe_versions: bool) -> tuple[dict, bytes]:
+    from ai_dlc.environment import report as report_service
+    from ai_dlc.environment.report_schema import report_bytes
+
+    try:
+        result = report_service.collect_report(root, probe_versions=probe_versions)
+        return result, report_bytes(result)
+    except SERVICE_FAILURES:
+        raise ValueError("Effective environment report could not be produced.") from None
+
+
+def _emit_effective_report(root: Path, *, probe_versions: bool) -> None:
+    _, body = _collect_effective_report(root, probe_versions=probe_versions)
+    typer.echo(body.decode("utf-8"))
 
 
 def config_for(root: Path, machine: Path | None = None) -> dict:
@@ -114,14 +211,18 @@ def main(
     """Portable development for people and agents."""
 
 
-@app.command()
-def scaffold(
-    provider: Annotated[list[str] | None, typer.Option("--provider", "-p")] = None,
-    all: bool = False,
-):
-    from ai_dlc.compatibility.legacy import scaffold as run
-
-    emit(run(Path.cwd(), provider or [], all))
+@app.command(
+    hidden=True,
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+)
+def scaffold():
+    """Removed legacy scaffold; kept one release as a pointer."""
+    typer.echo(
+        "ai-dlc scaffold was removed; run `ai-dlc project init PATH` "
+        "(see docs/migration.md#ai-dlc-scaffold-removed).",
+        err=True,
+    )
+    raise typer.Exit(2)
 
 
 @fde.command("scaffold")
@@ -183,13 +284,19 @@ def project_check(
     root: Path = Path("."),
     target: str = "local",
     required: bool = True,
+    check: Annotated[list[str] | None, typer.Option("--check")] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
     receipt: Path | None = None,
 ):
     from ai_dlc.setup.project import RuntimeUnavailable, check_project
 
     try:
-        result = check_project(root, target, required_only=required)
+        result = check_project(
+            root,
+            target,
+            required_only=required,
+            selected_checks=check,
+        )
     except RuntimeUnavailable as exc:
         # No check ran, so no receipt is written and no outcome may read as passing.
         failure = {
@@ -207,14 +314,19 @@ def project_check(
             for step in exc.remedy:
                 typer.echo(f"  - {step}", err=True)
         raise typer.Exit(1) from None
+    except ValueError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(2) from None
     if receipt:
         receipt.parent.mkdir(parents=True, exist_ok=True)
         receipt.write_text(json.dumps(result, indent=2) + "\n")
     emit(result)
-    passed = {
+    passed = [
         x["id"] for x in result["outcomes"] if x["status"] == "passed" and x["exit_code"] == 0
-    }
-    if not set(result["required"]).issubset(passed):
+    ]
+    selected_failed = check is not None and (len(passed) != len(check) or set(passed) != set(check))
+    required_failed = check is None and not set(result["required"]).issubset(passed)
+    if selected_failed or required_failed:
         raise typer.Exit(1)
 
 
@@ -226,15 +338,59 @@ def project_setup(root: Path = Path("."), target: str = "local"):
 
 
 @project.command("readiness")
-def project_readiness(root: Path = Path(".")):
+def project_readiness(
+    root: Path = Path("."),
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print the full result as JSON.")
+    ] = False,
+):
     """Inspect selected project requirements offline without applying changes."""
     import os
 
     from ai_dlc.setup.provision import project_readiness as inspect
     from ai_dlc.setup.provision import readiness_config
+    from ai_dlc.setup.summaries import render_readiness
 
     result = inspect(root, readiness_config(root), os.environ)
-    conclude(result)
+    conclude_summary(result, lambda value: render_readiness(value, str(root)), json_output)
+
+
+@project.command("onboard")
+def project_onboard(
+    root: Annotated[Path, typer.Option("--root")],
+    source: Annotated[str | None, typer.Option("--source")] = None,
+    ref: Annotated[str | None, typer.Option("--ref")] = None,
+    profile_id: Annotated[str | None, typer.Option("--profile-id")] = None,
+    machine_id: Annotated[str | None, typer.Option("--machine-id")] = None,
+    agent_client: Annotated[list[str] | None, typer.Option("--agent-client")] = None,
+    preset: Annotated[str | None, typer.Option("--preset")] = None,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print the full result as JSON.")
+    ] = False,
+):
+    """Plan explicit consumer onboarding without applying changes."""
+    from ai_dlc.setup.onboarding import plan_onboarding
+    from ai_dlc.setup.summaries import render_onboarding
+
+    try:
+        result = plan_onboarding(
+            root,
+            source=source,
+            ref=ref,
+            profile_id=profile_id,
+            machine_id=machine_id,
+            agent_clients=agent_client,
+            preset=preset,
+        )
+    except ValueError:
+        typer.echo("Error: onboarding input or target configuration is invalid", err=True)
+        raise typer.Exit(2) from None
+    if json_output or not _stdout_is_terminal():
+        emit(result)
+    else:
+        typer.echo(render_onboarding(result), nl=False)
+    if result["state"] != "actionable":
+        raise typer.Exit(1)
 
 
 @project.command("init")
@@ -251,27 +407,30 @@ def project_init(
     docs_preset: Annotated[str | None, typer.Option("--docs-preset")] = None,
     link_vault_option: Annotated[bool, typer.Option("--link-vault")] = False,
     vault: Annotated[Path | None, typer.Option("--vault")] = None,
+    allow_unsupported: Annotated[bool, typer.Option("--allow-unsupported")] = False,
 ):
     from ai_dlc.setup.templates import adopt
 
-    result = adopt(
-        path,
-        preset=preset,
-        apply=apply,
-        template_source=template_source,
-        vcs_ref=vcs_ref,
-        capabilities=capability,
-        providers={
-            role: value
-            for role, value in (("tracker", tracker), ("knowledge", knowledge_provider))
-            if value is not None
-        },
-        agent_clients=agent_client,
-        initialize=True,
-        docs_preset=docs_preset,
-        link_vault=link_vault_option,
-        vault=vault,
-    )
+    with service_call():
+        result = adopt(
+            path,
+            preset=preset,
+            apply=apply,
+            template_source=template_source,
+            vcs_ref=vcs_ref,
+            capabilities=capability,
+            providers={
+                role: value
+                for role, value in (("tracker", tracker), ("knowledge", knowledge_provider))
+                if value is not None
+            },
+            agent_clients=agent_client,
+            initialize=True,
+            docs_preset=docs_preset,
+            link_vault=link_vault_option,
+            vault=vault,
+            allow_unsupported=allow_unsupported,
+        )
     emit(result)
 
 
@@ -289,6 +448,7 @@ def project_adopt(
     docs_preset: Annotated[str | None, typer.Option("--docs-preset")] = None,
     link_vault_option: Annotated[bool, typer.Option("--link-vault")] = False,
     vault: Annotated[Path | None, typer.Option("--vault")] = None,
+    allow_unsupported: Annotated[bool, typer.Option("--allow-unsupported")] = False,
 ):
     from ai_dlc.setup.templates import adopt
 
@@ -309,6 +469,7 @@ def project_adopt(
             docs_preset=docs_preset,
             link_vault=link_vault_option,
             vault=vault,
+            allow_unsupported=allow_unsupported,
         )
     emit(result)
 
@@ -336,7 +497,12 @@ def _docs_check(root: Path, strict: bool) -> None:
 
     result = check_documents(root)
     emit(result)
-    if strict and result["findings"]:
+    decision_errors = [
+        f
+        for f in result["findings"]
+        if f["code"].startswith("decision-") and f["severity"] == "error"
+    ]
+    if decision_errors or (strict and result["findings"]):
         raise typer.Exit(2)
 
 
@@ -463,64 +629,19 @@ def _review_mode(values: dict) -> str:
     return mode
 
 
-def _read_declaration(path: Path) -> object:
-    from ai_dlc.documentation.document_files import read_document
-
-    raw = read_document(path.absolute()).decode()
-    return tomllib.loads(raw) if path.suffix == ".toml" else json.loads(raw)
-
-
-@evaluation.command("plan")
-def eval_plan(
-    suite: Path,
-    profile: Annotated[Path, typer.Option(help="Execution profile (JSON or TOML).")],
-):
-    """Validate a suite and profile and print the attempt matrix; starts nothing, reads no secret."""
-    from ai_dlc.verification.evaluation.planning import plan
-
-    emit(plan(_read_declaration(suite), _read_declaration(profile)))
-
-
-@evaluation.command("run")
-def eval_run(
-    suite: Path,
-    profile: Annotated[Path, typer.Option(help="Execution profile (JSON or TOML).")],
-    out: Annotated[Path, typer.Option(help="Empty directory that receives the run.")],
-):
-    """Run every planned attempt in isolated containers and grade it independently."""
-    from ai_dlc.verification.evaluation.run import run_suite
-
-    emit(run_suite(suite.absolute(), profile.absolute(), out.absolute()))
-
-
-@evaluation.command("image")
-def eval_image(
-    base: Annotated[str, typer.Option(help="Digest-pinned baseline image.")],
-    root: Path = Path("."),
-    profile: Annotated[Path | None, typer.Option(help="Profile to bind to the build.")] = None,
-    write: Annotated[Path | None, typer.Option(help="Where to write the bound profile.")] = None,
-):
-    """Build the candidate image from this checkout's wheel on top of the baseline image."""
-    from ai_dlc.verification.evaluation.image import build_candidate, resolve_profile
-
-    if (profile is None) != (write is None):
-        raise typer.BadParameter("--profile and --write go together")
-    built = build_candidate(root.absolute(), base)
-    if profile is not None and write is not None:
-        declared = _read_declaration(profile)
-        if not isinstance(declared, dict):
-            raise typer.BadParameter("the profile must be a table", param_hint="--profile")
-        resolved = resolve_profile(declared, built)
-        write.write_text(json.dumps(resolved, indent=2, sort_keys=True) + "\n")
-    emit(built)
-
-
-@evaluation.command("report")
-def eval_report(run_directory: Path):
-    """Rebuild JSON, JUnit and a failure timeline from a run directory; starts nothing."""
-    from ai_dlc.verification.evaluation.report import write_report
-
-    emit(write_report(run_directory.absolute()))
+@app.command(
+    "eval",
+    hidden=True,
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+)
+def eval_moved():
+    """Removed: evaluation moved to flightdeck; kept one release as a pointer."""
+    typer.echo(
+        "ai-dlc eval moved to flightdeck (https://github.com/Sean-Koval/flightdeck). "
+        "Last version: tag eval-handoff-2026-10. See docs/migration.md#ai-dlc-eval-removed.",
+        err=True,
+    )
+    raise typer.Exit(2)
 
 
 @docs.command("init")
@@ -858,7 +979,6 @@ def project_rebind(
     plan: bool = True,
     mappings: Path | None = None,
     machine: Path | None = None,
-    connection_plan: Annotated[Path | None, typer.Option("--connection-plan")] = None,
 ):
     from ai_dlc.setup.rebind import rebind
 
@@ -870,8 +990,6 @@ def project_rebind(
             apply=not plan,
             mappings=read_toml(mappings) if mappings else {},
             machine_config=read_toml(machine) if machine else None,
-            connection_plan=connection_plan,
-            environ=os.environ,
         )
     emit(result)
 
@@ -1045,6 +1163,12 @@ def agents_render(
         result = render_agents(root, apply=apply, client=client)
     emit(result)
     if check and not succeeded(result):
+        if personal is None:
+            typer.echo(
+                "Generated agent configuration is stale; run `ai-dlc project setup --root "
+                f"{root}` (or `ai-dlc agents render --apply`) and commit the result.",
+                err=True,
+            )
         raise typer.Exit(1)
 
 
@@ -1207,29 +1331,152 @@ def machine_sync(apply: bool = False, headless: bool = False):
     emit(MachineManager().sync(apply=apply, headless=headless))
 
 
-@machine.command("status")
-def machine_status():
-    emit(MachineManager().status())
-
-
-@machine.command("doctor")
-def machine_doctor(
-    root: Annotated[Path, typer.Option("--root")] = Path("."), target: str = "local"
+@machine.command("status", context_settings={"allow_extra_args": True})
+def machine_status(
+    context: typer.Context,
+    root: Annotated[Path | None, typer.Option("--root")] = None,
+    export: Annotated[str | None, typer.Option("--export")] = None,
+    compare: Annotated[
+        tuple[Path, Path] | None,
+        typer.Option("--compare", help="Compare exactly two existing report files."),
+    ] = None,
+    probe_versions: Annotated[bool, typer.Option("--probe-versions")] = False,
 ):
+    if context.args:
+        raise typer.BadParameter("Unexpected extra arguments.")
+    if compare is not None:
+        if root is not None or export is not None or probe_versions:
+            raise typer.BadParameter(
+                "--compare cannot be combined with --root, --export, or --probe-versions."
+            )
+        from ai_dlc.environment.report_compare import compare_reports, comparison_exit_code
+        from ai_dlc.environment.report_io import read_report
+
+        with service_call():
+            try:
+                result = compare_reports(read_report(compare[0]), read_report(compare[1]))
+            except SERVICE_FAILURES:
+                raise ValueError(
+                    "Effective environment reports could not be compared safely."
+                ) from None
+            emit(result)
+            if comparison_exit_code(result):
+                raise typer.Exit(1)
+        return
+    if export is None:
+        if root is not None or probe_versions:
+            raise typer.BadParameter("--root and --probe-versions require --export.")
+        emit(MachineManager().status())
+        return
+    if root is None:
+        raise typer.BadParameter("--export requires an explicit --root.")
+    with service_call():
+        result, body = _collect_effective_report(root, probe_versions=probe_versions)
+        if export == "-":
+            typer.echo(body.decode("utf-8"))
+        else:
+            from ai_dlc.environment.report_io import write_report
+
+            write_report(Path(export), result)
+
+
+@machine.command("doctor", context_settings={"allow_extra_args": True})
+def machine_doctor(
+    context: typer.Context,
+    root: Annotated[Path, typer.Option("--root")] = Path("."),
+    target: Annotated[str, typer.Option("--target")] = "local",
+    effective_environment: Annotated[bool, typer.Option("--effective-environment")] = False,
+    probe_versions: Annotated[bool, typer.Option("--probe-versions")] = False,
+    agent_client: Annotated[list[str] | None, typer.Option("--agent-client")] = None,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print the full result as JSON.")
+    ] = False,
+):
+    _reject_doctor_extras(context, safe=effective_environment)
+    if _machine_preflight(
+        root, effective_environment, None, probe_versions, agent_client, json_output
+    ):
+        return
+    if probe_versions and not effective_environment:
+        raise typer.BadParameter("--probe-versions requires --effective-environment.")
+    if effective_environment:
+        if _explicit_option(context, "target"):
+            raise typer.BadParameter(
+                "--effective-environment cannot be combined with an explicit --target."
+            )
+        with service_call():
+            _emit_effective_report(root, probe_versions=probe_versions)
+        return
     result = MachineManager().doctor(root, target=target)
-    conclude(result)
+    _conclude_doctor(result, root, json_output)
 
 
-@app.command()
+def _conclude_doctor(result, root: Path, as_json: bool) -> None:
+    from ai_dlc.setup.summaries import render_doctor
+
+    conclude_summary(result, lambda value: render_doctor(value, str(root)), as_json)
+
+
+def _machine_preflight(
+    root: Path,
+    effective_environment: bool,
+    machine: Path | None,
+    probe_versions: bool,
+    agent_client: list[str] | None,
+    as_json: bool = False,
+) -> bool:
+    """Outside an adopted repository, doctor checks the machine itself (KAN-363)."""
+    if effective_environment or machine is not None or (root / "ai-dlc.toml").is_file():
+        if agent_client:
+            raise typer.BadParameter(
+                "--agent-client applies to the machine preflight, outside an ai-dlc project."
+            )
+        return False
+    from ai_dlc.environment.preflight import machine_preflight
+
+    result = machine_preflight(root, clients=agent_client, probe_versions=probe_versions)
+    _conclude_doctor(result, root, as_json)
+    return True
+
+
+@app.command(context_settings={"allow_extra_args": True})
 def doctor(
+    context: typer.Context,
     root: Annotated[Path | None, typer.Argument()] = None,
     root_option: Annotated[Path, typer.Option("--root")] = Path("."),
-    target: str = "local",
-    machine: Path | None = None,
+    target: Annotated[str, typer.Option("--target")] = "local",
+    machine: Annotated[Path | None, typer.Option("--machine")] = None,
+    effective_environment: Annotated[bool, typer.Option("--effective-environment")] = False,
+    probe_versions: Annotated[bool, typer.Option("--probe-versions")] = False,
+    agent_client: Annotated[list[str] | None, typer.Option("--agent-client")] = None,
+    knowledge_checks: Annotated[
+        bool, typer.Option("--knowledge", help="run the knowledge install checks instead")
+    ] = False,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print the full result as JSON.")
+    ] = False,
 ):
+    _reject_doctor_extras(context, safe=effective_environment)
     selected_root = root or root_option
+    if knowledge_checks:
+        _knowledge_doctor(selected_root, None, False)
+        return
+    if _machine_preflight(
+        selected_root, effective_environment, machine, probe_versions, agent_client, json_output
+    ):
+        return
+    if probe_versions and not effective_environment:
+        raise typer.BadParameter("--probe-versions requires --effective-environment.")
+    if effective_environment:
+        if _explicit_option(context, "target") or machine is not None:
+            raise typer.BadParameter(
+                "--effective-environment cannot be combined with --target or --machine."
+            )
+        with service_call():
+            _emit_effective_report(selected_root, probe_versions=probe_versions)
+        return
     result = MachineManager().doctor(selected_root, target=target, machine=machine)
-    conclude(result)
+    _conclude_doctor(result, selected_root, json_output)
 
 
 @app.command()
@@ -1341,9 +1588,31 @@ def work_new(
     typer.echo(str(root.resolve() / ".ai-dlc/work" / f"{work_id}.toml"), err=True)
 
 
+@work.command("review")
+def work_review(
+    work_id: str,
+    reviewer: Annotated[
+        str | None,
+        typer.Option(
+            help="Who reviewed the record; defaults to AI_DLC_AUTHOR or your GitHub login."
+        ),
+    ] = None,
+    root: Path = Path("."),
+    machine: Path | None = None,
+):
+    """Mark a draft reviewed after validating it and its dependencies; records who and when."""
+    from ai_dlc.documentation.learnings import resolve_author
+
+    with service_call():
+        name = reviewer if reviewer is not None else resolve_author(interactive=True)
+        conclude(service(root, machine).review(work_id, name))
+
+
 @work.command("publish")
 def work_publish(work_id: str, root: Path = Path("."), machine: Path | None = None):
-    emit(service(root, machine).publish(work_id))
+    with typed_refusals():
+        result = service(root, machine).publish(work_id)
+    emit(result)
 
 
 CommitOption = Annotated[
@@ -1371,7 +1640,9 @@ def work_link(
 def work_start(
     work_id: str, root: Path = Path("."), machine: Path | None = None, commit: CommitOption = True
 ):
-    emit(service(root, machine).start(work_id, commit=commit))
+    with typed_refusals():
+        result = service(root, machine).start(work_id, commit=commit)
+    emit(result)
 
 
 @work.command("pr")
@@ -1393,6 +1664,23 @@ def work_status(work_id: str, root: Path = Path("."), machine: Path | None = Non
     emit(service(root, machine).status(work_id))
 
 
+@work.command("show")
+def work_show(key: str, root: Path = Path(".")):
+    """List the work records and sessions a session key, session ID, ticket or work ID names."""
+    from ai_dlc.work.session_key import find_sessions
+
+    emit({"query": key, "work": find_sessions(root, key)})
+
+
+@work_hooks.command("install")
+def work_hooks_install(root: Path = Path(".")):
+    """Install a commit-msg hook that appends `Work-Session: $AI_DLC_SESSION_KEY`."""
+    from ai_dlc.work.commit_hook import install_commit_msg_hook
+
+    with service_call():
+        emit(install_commit_msg_hook(root))
+
+
 @work.command("finish")
 def work_finish(
     work_id: str,
@@ -1400,13 +1688,94 @@ def work_finish(
     machine: Path | None = None,
     handoff: Path | None = None,
     learning: Path | None = None,
+    at_merge: bool = False,
 ):
-    result = service(root, machine).finish(
-        work_id,
-        handoff.read_text() if handoff else None,
-        learning.read_text() if learning else None,
-    )
-    conclude(result)
+    """Finish tracked work, optionally from an owned checkout of its exact merge."""
+    from ai_dlc.documentation.learnings import resolve_author
+
+    author = resolve_author(interactive=True) if learning else None
+    if not at_merge:
+        with typed_refusals():
+            result = service(root, machine).finish(
+                work_id,
+                handoff.read_text() if handoff else None,
+                learning.read_text() if learning else None,
+                author,
+            )
+        conclude(result)
+        return
+    with service_call():
+        handoff_text = handoff.read_text() if handoff else None
+        learning_text = learning.read_text() if learning else None
+        try:
+            result = service(root, machine).finish_at_merge(
+                work_id, handoff_text, learning_text, author
+            )
+        except KeyboardInterrupt as exc:
+            for note in getattr(exc, "__notes__", ()):
+                typer.echo(note, err=True)
+            raise
+        conclude(result)
+
+
+def _knowledge_doctor(root: Path, home: Path | None, json_output: bool) -> None:
+    from ai_dlc.setup import knowledge_doctor
+
+    config = None
+    if (root / "ai-dlc.toml").is_file():
+        with service_call():
+            config = config_for(root)
+    result = knowledge_doctor.doctor(root, config, home or Path.home(), os.environ)
+    if json_output:
+        emit(result)
+    else:
+        typer.echo(knowledge_doctor.text(result), nl=False)
+    if result["failed"]:
+        raise typer.Exit(1)
+
+
+@knowledge.command("install")
+def knowledge_install(
+    home: Annotated[Path | None, typer.Option("--home", help="whose ~/.claude to write")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+    uninstall: Annotated[bool, typer.Option("--uninstall")] = False,
+    no_input: Annotated[bool, typer.Option("--no-input", help="never prompt")] = False,
+):
+    """Install the team harness channel, the knowledge repository and its pre-commit hook.
+
+    Reads KNOWLEDGE_REPO, TEAM_HARNESS_REPO, TEAM_HARNESS, TEAM_HARNESS_CHANNEL and
+    KNOWLEDGE_CHECKOUT; asks for a missing one only on a terminal. Your own skills,
+    hooks and settings are never overwritten; --uninstall puts them back as they were.
+    """
+    from ai_dlc.setup import knowledge_install as setup
+
+    target = home or Path.home()
+
+    def ask(name: str, about: str) -> str:
+        return typer.prompt(f"{name} ({about})")
+
+    interactive = not no_input and sys.stdin.isatty()
+    with service_call():
+        if uninstall:
+            result = setup.uninstall(target, os.environ)
+        else:
+            prompt = ask if interactive else None
+            result = setup.install(target, os.environ, prompt=prompt, dry_run=dry_run)
+    for step in result["steps"]:
+        typer.echo(step)
+    if result["status"] == "planned":
+        for name, value in result["settings"].items():
+            typer.echo(f"{name} = {value}")
+
+
+@knowledge.command("doctor")
+def knowledge_doctor_command(
+    root: Annotated[Path, typer.Option("--root")] = Path("."),
+    home: Annotated[Path | None, typer.Option("--home")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+):
+    """One line per knowledge check (pass, fail, skip or unverified); exit 1 when any fails."""
+    _knowledge_doctor(root, home, json_output)
 
 
 @knowledge.command("find")
@@ -1430,6 +1799,450 @@ def knowledge_append(path: str, body: Path, operation_id: str, vault: Path):
     emit(Knowledge(vault).append(path, body.read_text(), operation_id))
 
 
+@knowledge.command("check")
+def knowledge_check(
+    records: Annotated[Path | None, typer.Argument(help="records directory")] = None,
+    vault: Annotated[Path | None, typer.Option("--vault")] = None,
+    base: Annotated[str | None, typer.Option("--base", help="git ref for CI mode")] = None,
+    config: Annotated[Path | None, typer.Option("--config", help="knowledge.toml")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+):
+    """Check a records directory against the record contract, or a vault's learnings; read-only.
+
+    For records: one line per failure, exit 1 on any. ``--base`` also refuses edits to
+    decisions accepted at the merge base.
+    """
+    if (records is None) == (vault is None):
+        typer.echo("Error: pass a records directory or --vault, not both", err=True)
+        raise typer.Exit(2)
+    if records is None:
+        from ai_dlc.documentation.knowledge_notes import check_vault
+
+        result = check_vault(vault)
+        emit(result)
+        if result["invalid"]:
+            raise typer.Exit(1)
+        return
+    from ai_dlc.documentation.knowledge_check import (
+        check_records,
+        failure_lines,
+        legacy_lines,
+        warning_lines,
+    )
+
+    with service_call():
+        result = check_records(records, base=base, config=config)
+    if json_output:
+        emit(result)
+    else:
+        prefix = records.as_posix()
+        for line in failure_lines(result, prefix):
+            typer.echo(line)
+        for line in legacy_lines(result, prefix) + warning_lines(result, prefix):
+            typer.echo(line, err=True)
+        typer.echo(
+            f"knowledge check: {result['records']} records, {len(result['failures'])} "
+            f"failures, {len(result['legacy'])} legacy, {len(result['warnings'])} warnings",
+            err=True,
+        )
+    if result["failures"]:
+        raise typer.Exit(1)
+
+
+@knowledge.command("number")
+def knowledge_number(
+    records: Annotated[Path, typer.Argument(help="records directory")] = Path("."),
+    check: Annotated[
+        bool, typer.Option("--check", help="report only; exit 1 if any slug id")
+    ] = False,
+):
+    """Give slug-id records their DEC-/CONV-/LES-/ACT-/Q-/SRC- number and rewrite links.
+
+    Meant for CI on the default branch after a merge. ``--check`` writes nothing.
+    """
+    from ai_dlc.documentation.knowledge_bundle import number_records
+
+    with service_call():
+        result = number_records(records, write=not check)
+    emit(result)
+    if result["status"] in ("invalid", "pending"):
+        raise typer.Exit(1)
+
+
+@knowledge.command("index")
+def knowledge_index(
+    records: Annotated[Path, typer.Argument(help="records directory")] = Path("."),
+    check: Annotated[bool, typer.Option("--check", help="report only; exit 1 if stale")] = False,
+):
+    """Write one OKF v0.2 index.md per records directory, with superseded_by derived."""
+    from ai_dlc.documentation.knowledge_bundle import index_records
+
+    with service_call():
+        result = index_records(records, write=not check)
+    emit(result)
+    if result["status"] in ("invalid", "stale"):
+        raise typer.Exit(1)
+
+
+@knowledge.command("why")
+def knowledge_why(
+    id: Annotated[str, typer.Argument(help="record id or alias")],
+    root: Annotated[Path, typer.Option("--root", help="records directory")] = Path("."),
+    project: Annotated[str | None, typer.Option("--project")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+):
+    """Reconstruct a decision: status, supersession and retraction, links and quoted evidence.
+
+    Reads local records only. Exit 1, with suggestions, when no record has the id.
+    """
+    from ai_dlc.documentation.knowledge_why import lines, why
+
+    with service_call():
+        result = why(root, id, project=project)
+    if json_output:
+        emit(result)
+    else:
+        for line in lines(result):
+            typer.echo(line, err=result["status"] != "ok")
+    if result["status"] != "ok":
+        raise typer.Exit(1)
+
+
+@knowledge.command("stats")
+def knowledge_stats(
+    since: Annotated[str, typer.Option("--since", help="ISO date, or time with offset")],
+    records: Annotated[Path, typer.Argument(help="records directory")] = Path("."),
+    root: Annotated[Path, typer.Option("--root", help="project with ai-dlc.toml")] = Path("."),
+    agent_repositories: Annotated[
+        list[str] | None,
+        typer.Option("--agent-repository", help="owner/repo agents open PRs in; repeatable"),
+    ] = None,
+    project: Annotated[str | None, typer.Option("--project")] = None,
+    log: Annotated[
+        Path | None,
+        typer.Option("--log", help="capture batch's run log (.jsonl, .json or folder)"),
+    ] = None,
+    usage_log: Annotated[
+        Path | None,
+        typer.Option("--usage-log", help="session usage log (.jsonl), for cost per PR"),
+    ] = None,
+    report: Annotated[Path | None, typer.Option("--report", help="write the Markdown here")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+):
+    """Measure the 1.0 outcomes: capture, review, agent loop, health and delivery; read-only.
+
+    Reads git, the scm and tracker roles, and the capture run log given with ``--log``
+    (kept where the batch runs, not in git). Without it, or without a role, those
+    numbers read unmeasured; a missing or wrong-shaped log is an error.
+    ``--report`` writes the weekly Markdown.
+    """
+    from datetime import datetime
+
+    from ai_dlc.documentation import knowledge_stats as measure
+
+    with service_call():
+        moment = datetime.fromisoformat(since)
+        # No ai-dlc.toml means no roles, so those numbers read "not measured"; a broken
+        # one is an error to fix, not a reason to report nothing.
+        config = config_for(root) if (root / "ai-dlc.toml").is_file() else None
+        wired = measure.from_roles(config, root, agent_repositories=agent_repositories or ())
+        result = measure.stats(
+            records, moment, project=project, log=log, usage_log=usage_log, **wired
+        )
+        text = "\n".join(measure.report(result)) + "\n"
+        if report is not None:
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(text, encoding="utf-8")
+    if json_output:
+        emit(result)
+    else:
+        typer.echo(text, nl=False)
+
+
+@knowledge.command("migrate")
+def knowledge_migrate_command(
+    paths: Annotated[list[Path] | None, typer.Argument(help="files or directories")] = None,
+    root: Annotated[Path, typer.Option("--root", help="repository or vault")] = Path(),
+    write: Annotated[bool, typer.Option("--write/--dry-run")] = False,
+    owner: Annotated[str | None, typer.Option("--owner", help="default: author")] = None,
+    revert: Annotated[Path | None, typer.Option("--revert", help="journal to undo")] = None,
+):
+    """Rewrite knowledge-note frontmatter as knowledge records; a dry run unless --write."""
+    from ai_dlc.documentation import knowledge_migrate as migration
+
+    with service_call():
+        if revert is not None:
+            result = migration.revert(root, revert, write=write)
+        else:
+            result = migration.migrate(root, paths, write=write, owner=owner)
+    emit(result)
+    if result["status"] != "ok":
+        raise typer.Exit(1)
+
+
+@knowledge.command("captured")
+def knowledge_captured(source: Path, vault: Annotated[Path, typer.Option("--vault")]):
+    """Report the source's sha256 and any note already captured from it; exit 1 if one is."""
+    from ai_dlc.documentation.knowledge_publish import check_source
+
+    result = check_source(vault, source)
+    emit(result)
+    if result["status"] == "captured":
+        raise typer.Exit(1)
+
+
+@knowledge.command("render")
+def knowledge_render(
+    changed_since: Annotated[str, typer.Option("--changed-since")],
+    dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+    root: Annotated[Path, typer.Option("--root")] = Path("."),
+):
+    """Render records changed since a revision, and one index per scope, to the wiki role.
+
+    The only writer to the wiki. ``--dry-run`` prints every planned upsert and writes nothing.
+    """
+    from ai_dlc.documentation.knowledge_render import KnowledgeRender
+
+    with service_call():
+        result = KnowledgeRender(root, config_for(root)).render(changed_since, dry_run=dry_run)
+    conclude(result)
+
+
+@knowledge.command("init")
+def knowledge_init(
+    customer: Annotated[str, typer.Option("--customer", help="customer project name (slug)")],
+    path: Annotated[Path | None, typer.Option("--path", help="new or empty directory")] = None,
+    codeowner: Annotated[
+        list[str] | None, typer.Option("--codeowner", help="@user or @org/team reviewer")
+    ] = None,
+    deny: Annotated[list[str] | None, typer.Option("--deny", help="extra deny-list term")] = None,
+    ai_dlc_ref: Annotated[
+        str | None,
+        typer.Option(
+            "--ai-dlc-ref", help="release tag or commit CI pins (default: installed release)"
+        ),
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+):
+    """Write a separate customer knowledge repository: boundary customer, no wiki target.
+
+    Default directory: ``<customer>-knowledge``. ``--dry-run`` lists the files and writes nothing.
+    """
+    from ai_dlc.documentation.knowledge_customer import init_customer
+
+    with service_call():
+        result = init_customer(
+            path or Path(f"{customer}-knowledge"),
+            customer,
+            dry_run=dry_run,
+            codeowners=codeowner or [],
+            deny=deny or [],
+            ai_dlc_ref=ai_dlc_ref,
+        )
+    for warning in result["warnings"]:
+        typer.echo(f"Warning: {warning}", err=True)
+    emit(result)
+
+
+@knowledge.command("promote")
+def knowledge_promote(
+    id: Annotated[str, typer.Argument(help="customer record id")],
+    summary: Annotated[Path, typer.Option("--summary", help="sanitised summary a person wrote")],
+    title: Annotated[str, typer.Option("--title")],
+    owner: Annotated[str, typer.Option("--owner")],
+    to: Annotated[Path | None, typer.Option("--to", help="team knowledge repository")] = None,
+    root: Annotated[Path, typer.Option("--root", help="repository holding the record")] = Path("."),
+    kind: Annotated[str | None, typer.Option("--type", help="lesson, convention, ...")] = None,
+    slug: Annotated[str | None, typer.Option("--slug")] = None,
+    branch: Annotated[str | None, typer.Option("--branch", help="default promote/<slug>")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+):
+    """Promote a customer record to the team repository through a sanitised summary.
+
+    Refuses deny-list terms, web addresses, customer paths and quotes, and writes
+    nothing then. Otherwise commits a team Source and record on a new local branch of
+    the team repository for a person to review; nothing is pushed.
+    """
+    from ai_dlc.documentation.knowledge_customer import promote
+
+    with service_call():
+        result = promote(
+            root,
+            id,
+            summary=summary.read_text(encoding="utf-8"),
+            title=title,
+            owner=owner,
+            to=to,
+            kind=kind,
+            slug=slug,
+            branch=branch,
+            dry_run=dry_run,
+        )
+    emit(result)
+
+
+@knowledge.command("pull-transcripts")
+def knowledge_pull_transcripts(
+    since: Annotated[str, typer.Option("--since", help="ISO date, or time with offset")],
+    into: Annotated[Path | None, typer.Option("--into", help="local knowledge checkout")] = None,
+    provider_ids: Annotated[
+        list[str] | None, typer.Option("--provider", help="default: the transcripts role")
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+    root: Annotated[Path, typer.Option("--root")] = Path("."),
+):
+    """Write one Source record and raw payload per new transcript into the knowledge inbox.
+
+    Idempotent by transcript id. A transcript the token cannot read is skipped and logged.
+    """
+    from ai_dlc.documentation.knowledge_transcripts import TranscriptPull
+
+    with service_call():
+        pull = TranscriptPull(root, config_for(root), providers=provider_ids, into=into)
+        result = pull.pull(since, dry_run=dry_run)
+    for warning in result.get("warnings", []):
+        typer.echo(f"warning: {warning}", err=True)
+    for entry in result.get("skipped", []):
+        typer.echo(f"skipped {entry['provider']} {entry['id']}: {entry['reason']}", err=True)
+    conclude(result)
+
+
+def _stdout_is_terminal() -> bool:
+    """Whether a person reads the output; captured or piped output stays JSON."""
+    return sys.stdout.isatty()
+
+
+RecordsRoot = Annotated[Path, typer.Option("--root")]
+RecordsProvider = Annotated[str | None, typer.Option("--provider")]
+
+
+def _records(root: Path, provider_id: str | None):
+    from ai_dlc.documentation.knowledge_service import KnowledgeRecords
+
+    return KnowledgeRecords.at(root, config_for(root), provider=provider_id)
+
+
+@knowledge_records.command("get")
+def knowledge_records_get(
+    id: str, root: RecordsRoot = Path("."), provider_id: RecordsProvider = None
+):
+    """Show one record, by id or alias, with its body."""
+    with service_call():
+        result = _records(root, provider_id).get(id)
+    conclude(result)
+
+
+@knowledge_records.command("search")
+def knowledge_records_search(
+    type: Annotated[str | None, typer.Option("--type")] = None,
+    scope: Annotated[str | None, typer.Option("--scope")] = None,
+    label: Annotated[list[str] | None, typer.Option("--label")] = None,
+    status: Annotated[str | None, typer.Option("--status")] = None,
+    text: Annotated[str | None, typer.Option("--text")] = None,
+    root: RecordsRoot = Path("."),
+    provider_id: RecordsProvider = None,
+    output: Annotated[
+        str | None,
+        typer.Option(
+            "--format",
+            help="text (ranked rows) or json (full headers); default text on a terminal, "
+            "json otherwise.",
+        ),
+    ] = None,
+    json_output: Annotated[bool, typer.Option("--json", help="Same as --format json.")] = False,
+):
+    """Find records by header, ranked; --text also reads bodies.
+
+    On a terminal it prints one compact row per record; piped or captured, it prints
+    JSON, as scripts and skills parse it. Source records only with --type source.
+    """
+    from ai_dlc.documentation.knowledge_service import search_lines
+
+    if output not in (None, "text", "json"):
+        typer.echo("Error: --format is text or json", err=True)
+        raise typer.Exit(2)
+    if json_output:
+        output = "json"
+    with service_call():
+        result = _records(root, provider_id).search(type, scope, label, status, text)
+    if (output or ("text" if _stdout_is_terminal() else "json")) == "json":
+        conclude(result)
+        return
+    for line in search_lines(result):
+        typer.echo(line, err=not succeeded(result))
+    if not succeeded(result):
+        raise typer.Exit(1)
+
+
+@knowledge_records.command("changed")
+def knowledge_records_changed(
+    since: str, root: RecordsRoot = Path("."), provider_id: RecordsProvider = None
+):
+    """List record files changed since a revision of the knowledge store."""
+    with service_call():
+        result = _records(root, provider_id).list_changed(since)
+    conclude(result)
+
+
+@knowledge_records.command("propose")
+def knowledge_records_propose(
+    files: Annotated[list[Path], typer.Argument(help="record files to propose")],
+    branch: Annotated[str, typer.Option("--branch")],
+    title: Annotated[str, typer.Option("--title")],
+    into: Annotated[
+        list[str] | None,
+        typer.Option("--path", help="repository path for each file, in order"),
+    ] = None,
+    body: Annotated[Path | None, typer.Option("--body-file")] = None,
+    root: RecordsRoot = Path("."),
+    provider_id: RecordsProvider = None,
+):
+    """Check records, push them on a new branch and open a draft pull request."""
+    targets = list(into or [])
+    if targets and len(targets) != len(files):
+        raise typer.BadParameter("give one --path per file, or none", param_hint="--path")
+    records = [
+        {"path": targets[index] if targets else file.name, "text": file.read_text()}
+        for index, file in enumerate(files)
+    ]
+    text = body.read_text() if body else ""
+    with service_call():
+        result = _records(root, provider_id).propose(records, branch, title, text)
+    conclude(result)
+
+
+@knowledge_records.command("template")
+def knowledge_records_template(
+    kind: Annotated[str | None, typer.Argument(metavar="TYPE")] = None,
+    list_types: Annotated[bool, typer.Option("--list", help="list the template types")] = False,
+):
+    """Print the packaged record template for one type; --list names the types."""
+    from ai_dlc.documentation.knowledge_service import template, templates
+
+    if list_types == (kind is not None):
+        raise typer.BadParameter("give a record type or --list, not both or neither")
+    if list_types:
+        typer.echo("\n".join(templates()["types"]))
+        return
+    result = template(str(kind))
+    if result["status"] != "ok":
+        typer.echo(f"Error: {result['reason']}", err=True)
+        raise typer.Exit(1)
+    typer.echo(result["text"], nl=False)
+
+
+@knowledge_records.command("captured")
+def knowledge_records_captured(
+    source: Path, root: RecordsRoot = Path("."), provider_id: RecordsProvider = None
+):
+    """Report the source's sha256 and any record already carrying it; exit 1 if one does."""
+    with service_call():
+        result = _records(root, provider_id).captured(source)
+    emit(result)
+    if result["status"] != "new":
+        raise typer.Exit(1)
+
+
 @provider.command("list")
 def provider_list(root: Path = Path(".")):
     from ai_dlc.providers import Registry
@@ -1441,14 +2254,12 @@ def provider_list(root: Path = Path(".")):
 def provider_connect(
     name: str,
     root: Annotated[Path, typer.Option("--root")] = Path("."),
-    organization: Annotated[str | None, typer.Option("--organization")] = None,
     host: Annotated[str | None, typer.Option("--host")] = None,
     repository: Annotated[str | None, typer.Option("--repository")] = None,
     project: Annotated[str | None, typer.Option("--project")] = None,
     issues_only: Annotated[bool, typer.Option("--issues-only")] = False,
     status_field: Annotated[str | None, typer.Option("--status-field")] = None,
     open: Annotated[str | None, typer.Option("--open")] = None,
-    team: Annotated[str | None, typer.Option("--team")] = None,
     in_progress: Annotated[str | None, typer.Option("--in-progress")] = None,
     closed: Annotated[str | None, typer.Option("--closed")] = None,
     plan_file: Annotated[Path | None, typer.Option("--plan-file")] = None,
@@ -1469,8 +2280,6 @@ def provider_connect(
             issues_only=True if issues_only else None,
             status_field=status_field,
             open=open,
-            organization=organization,
-            team=team,
             in_progress=in_progress,
             closed=closed,
             plan_file=plan_file,
@@ -1503,15 +2312,20 @@ def hook(event: str, root: Path = Path(".")):
     if result.get("decision") == "deny":
         typer.echo(result["reason"], err=True)
         raise typer.Exit(2)
+    if event == "stop" and result.get("reminder"):
+        # A Stop hook's stdout never reaches the agent; exit 2 with stderr does, and
+        # the client then sets stop_hook_active so the reminder cannot loop.
+        if result.get("friction"):
+            typer.echo(result["friction"], err=True)
+        typer.echo(result["message"], err=True)
+        raise typer.Exit(2)
     if result.get("friction"):
         typer.echo(result["friction"])
-    if result.get("reminder"):
-        typer.echo(result["message"])
-    elif result.get("context"):
+    if result.get("context"):
         typer.echo(result["context"])
     elif result.get("warning"):
         typer.echo(result["warning"])
 
 
 if __name__ == "__main__":
-    app()
+    run()

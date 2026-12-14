@@ -11,8 +11,8 @@ from fixtures.bundles import skill_document, write_vendored_bundle
     "guidance",
     [
         ".ai-dlc/providers/openspec.md",
-        ".agents/skills/day-start/SKILL.md",
-        ".claude/skills/day-start/SKILL.md",
+        ".agents/skills/daily-note/SKILL.md",
+        ".claude/skills/daily-note/SKILL.md",
     ],
 )
 def test_provider_switch_refuses_to_delete_still_referenced_owned_guidance(
@@ -67,17 +67,17 @@ def test_provider_index_delivers_real_owned_instructions_and_removes_stale_copie
     from ai_dlc.harness.agents import render_agents
 
     config = tmp_path / "ai-dlc.toml"
-    config.write_text('schema=4\n[roles]\nspecs="openspec"\ntracker="linear"\n')
+    config.write_text('schema=4\n[roles]\nspecs="openspec"\ntracker="jira-cloud"\n')
     render_agents(tmp_path, apply=True)
     guide = (tmp_path / "AGENTS.md").read_text()
     assert ".ai-dlc/providers/openspec.md" in guide
-    assert ".ai-dlc/providers/linear.md" in guide
+    assert ".ai-dlc/providers/jira-cloud.md" in guide
     assert "@AGENTS.md" in (tmp_path / "CLAUDE.md").read_text()
     copy = tmp_path / ".ai-dlc/providers/openspec.md"
     assert copy.read_bytes() == (assets("agents") / "providers/openspec.md").read_bytes()
     ownership = json.loads((tmp_path / ".ai-dlc/agent-ownership.json").read_text())
     assert ".ai-dlc/providers/openspec.md" in ownership["files"]
-    config.write_text('schema=4\n[roles]\ntracker="linear"\n')
+    config.write_text('schema=4\n[roles]\ntracker="jira-cloud"\n')
     render_agents(tmp_path, apply=True)
     assert not copy.exists()
     assert ".ai-dlc/providers/openspec.md" not in (tmp_path / "AGENTS.md").read_text()
@@ -106,7 +106,7 @@ def test_render_preserves_authored_text_and_detects_stale_generated_section(tmp_
     from ai_dlc.harness.agents import render_agents
 
     (tmp_path / "ai-dlc.toml").write_text(
-        'schema=4\n[checks]\nrequired=["test"]\n[checks.commands]\ntest="pytest"\n[roles]\ntracker="linear"\n'
+        'schema=4\n[checks]\nrequired=["test"]\n[checks.commands]\ntest="pytest"\n[roles]\ntracker="jira-cloud"\n'
     )
     (tmp_path / "AGENTS.md").write_text("# My instructions\nKeep this.\n")
     render_agents(tmp_path, apply=True)
@@ -118,6 +118,164 @@ def test_render_preserves_authored_text_and_detects_stale_generated_section(tmp_
     config = tmp_path / "ai-dlc.toml"
     config.write_text(config.read_text().replace("pytest", "pytest -q"))
     assert render_agents(tmp_path)["clean"] is False
+
+
+def test_tracker_render_sends_decisions_to_the_tracker_not_chat(tmp_path):
+    """KAN-318: a question for a person becomes a tracker decision work item."""
+    from ai_dlc.harness.agents import render_agents
+
+    (tmp_path / "ai-dlc.toml").write_text(
+        'schema=4\n[roles]\ntracker="github-issues"\nagent-client=["codex"]\n'
+        '[providers.github-issues]\nkind="github-issues"\nrepository="example/project"\n'
+    )
+    render_agents(tmp_path, apply=True)
+
+    agents = (tmp_path / "AGENTS.md").read_text()
+    assert "decision work item in the tracker that blocks the work" in agents
+    assert "do not ask it in chat" in agents
+    assert "as an ADR in docs/decisions" in agents
+    assert "Store architecture, design, decisions and runbooks" not in agents
+
+
+def test_local_only_render_keeps_setup_docs_and_checks_without_delivery_claims(tmp_path):
+    """A project with no delivery roles must not advertise a tracker lifecycle."""
+    from ai_dlc.harness.agents import render_agents
+
+    (tmp_path / "ai-dlc.toml").write_text(
+        'schema=4\n[roles]\nagent-client=["codex","claude-code","antigravity"]\n'
+        '[checks]\nrequired=["test"]\n[checks.commands]\ntest="pytest -q"\n'
+    )
+    render_agents(tmp_path, apply=True)
+
+    agents = (tmp_path / "AGENTS.md").read_text()
+    assert "active .ai-dlc/work record, if present" in agents
+    assert "Store architecture, design and runbooks in docs/; record a decision" in agents
+    assert "- test: `pytest -q`" in agents
+    assert "ai-dlc project check --required" in agents
+    for unavailable in [
+        "specification artifacts",
+        "selected tracker",
+        "ai-dlc work archive",
+        "Immediately before merge",
+        "ai-dlc work finish",
+        "temporary detached worktree",
+        "decision work item",
+    ]:
+        assert unavailable not in agents
+        assert unavailable not in (tmp_path / ".agents/rules/ai-dlc.md").read_text()
+    assert (tmp_path / "CLAUDE.md").read_text() == "@AGENTS.md\n"
+    assert render_agents(tmp_path)["clean"]
+
+
+def test_full_delivery_rerendered_as_local_only_preserves_authored_text_and_clients(tmp_path):
+    """Removing selections narrows only owned prose and remains byte-stable on rerender."""
+    from ai_dlc.harness.agents import render_agents
+
+    config = tmp_path / "ai-dlc.toml"
+    config.write_text(
+        'schema=4\n[roles]\nspecs="openspec"\ntracker="github-issues"\n'
+        'scm="github"\nknowledge="obsidian"\n'
+        'agent-client=["codex","claude-code","antigravity"]\n'
+        '[checks]\nrequired=["documentation","test"]\n'
+        '[checks.commands]\ndocumentation="ai-dlc docs gate"\ntest="pytest -q"\n'
+    )
+    agents_path = tmp_path / "AGENTS.md"
+    agents_path.write_text("# Authored prefix\nKeep before.\n")
+    render_agents(tmp_path, apply=True)
+    full = agents_path.read_text()
+    for applicable in [
+        "specification artifacts",
+        "selected tracker",
+        "ai-dlc work archive",
+        "Immediately before merge",
+        "documentation gate reports stale",
+        "ai-dlc work finish",
+        "temporary detached worktree",
+        "selected knowledge provider",
+    ]:
+        assert applicable in full
+    agents_path.write_text(full + "\n# Authored suffix\nKeep after.\n")
+
+    config.write_text(
+        'schema=4\n[roles]\nagent-client=["codex","claude-code","antigravity"]\n'
+        '[checks]\nrequired=["documentation","test"]\n'
+        '[checks.commands]\ndocumentation="ai-dlc docs gate"\ntest="pytest -q"\n'
+    )
+    render_agents(tmp_path, apply=True)
+    local = agents_path.read_text()
+    assert local.startswith("# Authored prefix\nKeep before.\n")
+    assert local.endswith("# Authored suffix\nKeep after.\n")
+    assert "- documentation: `ai-dlc docs gate`" in local
+    assert "- test: `pytest -q`" in local
+    for unavailable in [
+        "specification artifacts",
+        "selected tracker",
+        "ai-dlc work archive",
+        "Immediately before merge",
+        "documentation gate reports stale",
+        "ai-dlc work finish",
+        "temporary detached worktree",
+        "selected knowledge provider",
+    ]:
+        assert unavailable not in local
+        assert unavailable not in (tmp_path / ".agents/rules/ai-dlc.md").read_text()
+    assert (tmp_path / "CLAUDE.md").read_text() == "@AGENTS.md\n"
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    assert render_agents(tmp_path, apply=True)["clean"]
+    assert before == {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+
+
+def test_runtime_kind_not_component_controls_concrete_lifecycle_guidance(tmp_path):
+    """Extension providers may borrow component instructions without built-in lifecycle prose."""
+    from ai_dlc.harness.agents import render_agents
+
+    (tmp_path / "ai-dlc.toml").write_text(
+        'schema=4\n[roles]\nspecs="custom-specs"\ntracker="custom-tracker"\n'
+        'scm="custom-scm"\nagent-client=["codex"]\n'
+        '[providers.custom-specs]\nkind="executable"\ncomponent="openspec"\n'
+        '[providers.custom-tracker]\nkind="executable"\ncomponent="jira-cloud"\n'
+        '[providers.custom-scm]\nkind="python"\ncomponent="github"\n'
+    )
+    render_agents(tmp_path, apply=True)
+
+    agents = (tmp_path / "AGENTS.md").read_text()
+    assert "specification artifacts" in agents
+    assert "selected tracker" in agents
+    assert ".ai-dlc/providers/openspec.md" in agents
+    assert ".ai-dlc/providers/jira-cloud.md" in agents
+    assert ".ai-dlc/providers/github.md" in agents
+    for unsupported in [
+        "ai-dlc work archive",
+        "Immediately before merge",
+        "ai-dlc work finish",
+        "temporary detached worktree",
+    ]:
+        assert unsupported not in agents
+
+
+def test_runtime_aliases_and_kind_precedence_control_rendered_guidance(tmp_path):
+    """Aliases use Registry precedence while explicit components only select linked guidance."""
+    from ai_dlc.harness.agents import render_agents
+
+    (tmp_path / "ai-dlc.toml").write_text(
+        'schema=4\n[roles]\nspecs="spec-alias"\ntracker="tracker-alias"\n'
+        'scm="scm-alias"\nagent-client=["codex"]\n'
+        '[providers.spec-alias]\nkind="openspec"\ntype="executable"\ncomponent="openspec"\n'
+        '[providers.tracker-alias]\ntype="plane"\ncomponent="plane"\n'
+        '[providers.scm-alias]\nkind="github-scm"\ntype="python"\ncomponent="github"\n'
+    )
+    render_agents(tmp_path, apply=True)
+
+    agents = (tmp_path / "AGENTS.md").read_text()
+    for applicable in [
+        "specification artifacts",
+        "selected tracker",
+        "ai-dlc work archive",
+        "Immediately before merge",
+        "ai-dlc work finish",
+        "temporary detached worktree",
+    ]:
+        assert applicable in agents
 
 
 def test_edits_inside_managed_section_are_not_overwritten(tmp_path):
@@ -148,7 +306,7 @@ def test_mcp_conflicting_server_preserved(tmp_path):
 def test_unsupported_required_hook_fails_readiness():
     from ai_dlc.harness.agents import hook_readiness
 
-    result = hook_readiness("codex", "0.151.0", "local", ["request-approval"])
+    result = hook_readiness("codex", "0.151.0", ["request-approval"])
     assert result["ready"] is False
     assert "request-approval" in result["unavailable"]
 
@@ -160,27 +318,27 @@ def test_skills_selection_partial_ownership_and_removal(tmp_path):
     from ai_dlc.harness.agents import render_agents
 
     config = tmp_path / "ai-dlc.toml"
-    config.write_text('schema=4\n[agents]\nskills=["day-start"]\n')
+    config.write_text('schema=4\n[agents]\nskills=["daily-note"]\n')
     render_agents(tmp_path, apply=True)
     for directory in [".agents", ".claude"]:
-        assert (tmp_path / directory / "skills/day-start/SKILL.md").read_bytes() == (
-            assets("agents") / "skills/day-start/SKILL.md"
+        assert (tmp_path / directory / "skills/daily-note/SKILL.md").read_bytes() == (
+            assets("agents") / "skills/daily-note/SKILL.md"
         ).read_bytes()
     config.write_text("schema=4\n[agents]\nskills=[]\n")
     render_agents(tmp_path, apply=True, client="codex")
-    assert not (tmp_path / ".agents/skills/day-start/SKILL.md").exists()
-    assert (tmp_path / ".claude/skills/day-start/SKILL.md").exists()
+    assert not (tmp_path / ".agents/skills/daily-note/SKILL.md").exists()
+    assert (tmp_path / ".claude/skills/daily-note/SKILL.md").exists()
     manifest = json.loads((tmp_path / ".ai-dlc/agent-ownership.json").read_text())
-    assert ".claude/skills/day-start/SKILL.md" in manifest["files"]
+    assert ".claude/skills/daily-note/SKILL.md" in manifest["files"]
     render_agents(tmp_path, apply=True, client="claude-code")
-    assert not (tmp_path / ".claude/skills/day-start/SKILL.md").exists()
+    assert not (tmp_path / ".claude/skills/daily-note/SKILL.md").exists()
 
 
 def test_skill_conflict_has_no_partial_writes(tmp_path):
     from ai_dlc.harness.agents import render_agents
 
     (tmp_path / "ai-dlc.toml").write_text("schema=4\n")
-    skill = tmp_path / ".agents/skills/day-start/SKILL.md"
+    skill = tmp_path / ".agents/skills/daily-note/SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("authored")
     with pytest.raises(ValueError, match="conflict"):
@@ -207,8 +365,11 @@ def test_required_hooks_preserve_unmanaged_and_target_independent(tmp_path):
     content = path.read_text()
     assert "git rev-parse --show-toplevel" in content
     assert "user-hook" in content and json.loads(content)["custom"]
-    assert render_agents(tmp_path, target="ci")["clean"]
-    assert not target_hooks(load_project(tmp_path), "ci")["ready"]
+    assert render_agents(tmp_path)["clean"]
+    assert target_hooks(load_project(tmp_path), "local")["ready"]
+    actions = target_hooks(load_project(tmp_path), "github-actions")
+    assert not actions["ready"]
+    assert "codex:bound-push" in actions["unavailable"]
 
 
 def test_unsupported_required_hooks_fail_before_writes(tmp_path):
@@ -222,6 +383,68 @@ def test_unsupported_required_hooks_fail_before_writes(tmp_path):
     assert not (tmp_path / "AGENTS.md").exists()
 
 
+@pytest.mark.parametrize(
+    ("policy", "expected"),
+    [
+        (
+            None,
+            (
+                "covered publication still requires reviewed tracker-bound work, "
+                "even when the general workflow permits a record-free pull request"
+            ),
+        ),
+        (
+            "tracked-branches",
+            (
+                "may proceed without a work record only when a complete readable local inventory "
+                "proves the branch is unbound"
+            ),
+        ),
+    ],
+)
+def test_bound_push_guidance_explains_effective_selected_policy(tmp_path, policy, expected):
+    """Would fail if rendered guidance omitted or misstated the selected hook policy."""
+    from ai_dlc.harness.agents import render_agents
+
+    policy_line = f'bound_push_policy="{policy}"\n' if policy is not None else ""
+    (tmp_path / "ai-dlc.toml").write_text(
+        'schema=4\n[roles]\nagent-client=["codex"]\n[agents]\n'
+        + policy_line
+        + '[agents.clients.codex]\nversion="0.151.0"\nrequired_hooks=["bound-push"]\n'
+    )
+
+    render_agents(tmp_path, apply=True)
+
+    guidance = (tmp_path / "AGENTS.md").read_text()
+    assert "selected bound-push clients (`codex`)" in guidance
+    assert expected in guidance
+    assert "Every associated work record still requires complete local validation" in guidance
+    assert "supported direct Git push and GitHub PR-create payloads" in guidance
+    assert "arbitrary terminal enforcement" in guidance
+    assert "Remote tracker state" in guidance
+    assert "native approval and repository review" in guidance
+    assert "required checks, merge identity, receipts, and finish remain separate" in guidance
+
+
+def test_partial_render_omits_policy_guidance_when_rendered_client_has_no_bound_push(tmp_path):
+    """Would fail if shared guidance claimed enforcement by a client outside this render."""
+    from ai_dlc.harness.agents import render_agents
+
+    (tmp_path / "ai-dlc.toml").write_text(
+        'schema=4\n[roles]\nagent-client=["codex","claude-code"]\n'
+        '[agents]\nbound_push_policy="tracked-branches"\n'
+        '[agents.clients.codex]\nversion="0.151.0"\nrequired_hooks=["bound-push"]\n'
+        '[agents.clients.claude-code]\nversion="2.1.0"\nrequired_hooks=[]\n'
+    )
+
+    render_agents(tmp_path, apply=True, client="claude-code")
+
+    guidance = (tmp_path / "AGENTS.md").read_text()
+    assert "bound-push" not in guidance
+    assert "all-branches" not in guidance
+    assert "tracked-branches" not in guidance
+
+
 def test_digest_mismatch_prevents_all_writes(tmp_path, monkeypatch):
 
     from ai_dlc.files import assets
@@ -229,7 +452,7 @@ def test_digest_mismatch_prevents_all_writes(tmp_path, monkeypatch):
 
     package = tmp_path / "package"
     shutil.copytree(assets("agents"), package)
-    (package / "skills/day-start/SKILL.md").write_text("tampered")
+    (package / "skills/daily-note/SKILL.md").write_text("tampered")
     monkeypatch.setattr(
         agents, "assets", lambda name: package if name == "agents" else assets(name)
     )
@@ -256,23 +479,23 @@ def test_unchanged_owned_skill_updates_and_edited_removal_conflicts(tmp_path, mo
     project = tmp_path / "project"
     project.mkdir()
     config = project / "ai-dlc.toml"
-    config.write_text('schema=4\n[agents]\nskills=["day-start"]\n')
+    config.write_text('schema=4\n[agents]\nskills=["daily-note"]\n')
     agents.render_agents(project, apply=True)
-    source = package / "skills/day-start/SKILL.md"
+    source = package / "skills/daily-note/SKILL.md"
     source.write_text(source.read_text() + "\nNew package guidance\n")
     lock_path = package / "skills.lock.json"
     lock = json.loads(lock_path.read_text())
-    lock["skills"]["day-start"]["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+    lock["skills"]["daily-note"]["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
     lock_path.write_text(json.dumps(lock))
     agents.render_agents(project, apply=True)
-    destination = project / ".agents/skills/day-start/SKILL.md"
+    destination = project / ".agents/skills/daily-note/SKILL.md"
     assert destination.read_bytes() == source.read_bytes()
     destination.write_text("user edit")
     config.write_text("schema=4\n[agents]\nskills=[]\n")
     with pytest.raises(ValueError, match="conflict"):
         agents.render_agents(project, apply=True)
     assert destination.read_text() == "user edit"
-    assert (project / ".claude/skills/day-start/SKILL.md").exists()
+    assert (project / ".claude/skills/daily-note/SKILL.md").exists()
 
 
 def test_codex_partial_keeps_claude_mcp_ownership_for_later_removal(tmp_path):
@@ -314,13 +537,78 @@ def test_hook_edit_conflict_and_removal_preserve_user_hook(tmp_path):
     assert json.loads(path.read_text())["hooks"]["Stop"] == [user_hook]
 
 
-def test_unknown_client_version_has_no_claimed_hook_support():
+def test_hook_floor_allows_newer_client_versions():
+    """Would fail if hook readiness still required an exact fixture version."""
     from ai_dlc.harness.agents import hook_readiness
 
-    result = hook_readiness("codex", "999.0.0", "local", ["bound-push"])
+    for version in ("0.151.0", "0.162.1", "1.0", "999.0.0"):
+        result = hook_readiness("codex", version, ["bound-push"])
+        assert result["ready"], version
+        assert result["warnings"] == []
+    assert "Not a qualification record" in hook_readiness("codex", "1.0", [])["coverage"]
+
+
+@pytest.mark.parametrize("version", ["0.150.9", "0.9", "not-a-version"])
+def test_hook_floor_refuses_older_or_unparseable_versions(version):
+    from ai_dlc.harness.agents import hook_readiness
+
+    result = hook_readiness("codex", version, ["bound-push"])
     assert not result["ready"]
-    assert result["supported"] == []
-    assert "fixture" in result["coverage"]
+    assert result["unavailable"] == ["bound-push"]
+    assert "requires codex >= 0.151.0" in result["reason"]
+
+
+def test_unset_client_version_allows_required_hooks_with_warning(tmp_path):
+    from ai_dlc.harness.agents import hook_readiness, render_agents
+
+    result = hook_readiness("claude-code", "", ["stop-reminder"])
+    assert result["ready"]
+    assert result["warnings"] == [
+        "claude-code version is unset; required hooks assume claude-code >= 2.1.0"
+    ]
+    (tmp_path / "ai-dlc.toml").write_text(
+        'schema=4\n[roles]\nagent-client=["claude-code"]\n'
+        '[agents.clients.claude-code]\nrequired_hooks=["stop-reminder"]\n'
+    )
+    rendered = render_agents(tmp_path, apply=True)
+    assert rendered["warnings"] == result["warnings"]
+    assert "ai-dlc hook stop" in (tmp_path / ".claude/settings.json").read_text()
+
+
+def test_current_claude_code_renders_required_hooks(tmp_path):
+    """Would fail if the hangar-locked client version were refused by an exact fixture."""
+    from ai_dlc.harness.agents import render_agents
+
+    (tmp_path / "ai-dlc.toml").write_text(
+        'schema=4\n[roles]\nagent-client=["claude-code"]\n'
+        '[agents.clients.claude-code]\nversion="2.1.296"\nrequired_hooks=["stop-reminder"]\n'
+    )
+    render_agents(tmp_path, apply=True)
+    checked = render_agents(tmp_path)
+    assert checked["clean"]
+    assert "warnings" not in checked
+
+
+def test_old_claude_code_refuses_required_hooks_before_writes(tmp_path):
+    from ai_dlc.harness.agents import render_agents
+
+    (tmp_path / "ai-dlc.toml").write_text(
+        'schema=4\n[roles]\nagent-client=["claude-code"]\n'
+        '[agents.clients.claude-code]\nversion="1.9.0"\nrequired_hooks=["stop-reminder"]\n'
+    )
+    with pytest.raises(ValueError, match=r"requires claude-code >= 2\.1\.0"):
+        render_agents(tmp_path, apply=True)
+    assert not (tmp_path / "AGENTS.md").exists()
+
+
+def test_render_agents_has_no_target_parameter():
+    """Would fail if the unused per-runtime target argument came back."""
+    import inspect
+
+    from ai_dlc.harness import agents, windows_render
+
+    for function in (agents.render_agents, agents._render_agents, windows_render.render_windows):
+        assert "target" not in inspect.signature(function).parameters
 
 
 def test_custom_provider_index_links_to_project_instructions_without_copying_or_replacing_them(
@@ -375,7 +663,7 @@ def test_custom_provider_index_links_to_project_instructions_without_copying_or_
 
 
 @pytest.mark.parametrize("client,directory", [("codex", ".agents"), ("claude-code", ".claude")])
-@pytest.mark.parametrize("tracker", ["linear", "github-issues"])
+@pytest.mark.parametrize("tracker", ["jira-cloud", "github-issues"])
 def test_product_shaping_guidance_is_available_to_selected_harness(
     tmp_path, client, directory, tracker
 ):
@@ -385,7 +673,7 @@ def test_product_shaping_guidance_is_available_to_selected_harness(
 
     adopt(tmp_path, apply=True, providers={"tracker": tracker})
     render_agents(tmp_path, apply=True, client=client)
-    for name in ["discovery", "prd-draft", "review-inbox"]:
+    for name in ["discovery", "prd-draft", "capture"]:
         body = (tmp_path / directory / "skills" / name / "SKILL.md").read_text()
         assert body == (assets("agents") / "skills" / name / "SKILL.md").read_text()
     discovery = (tmp_path / directory / "skills/discovery/SKILL.md").read_text()
@@ -497,7 +785,7 @@ def test_bundle_collisions_block_the_whole_render_without_writes(tmp_path, colli
         write_vendored_bundle(
             tmp_path,
             "one",
-            skills={"day-start": ("skills/day/SKILL.md", skill_document("day-start"))},
+            skills={"daily-note": ("skills/day/SKILL.md", skill_document("daily-note"))},
         )
         authored = None
         bundles = ["one"]
@@ -1296,3 +1584,46 @@ def test_document_organization_is_distributed_to_both_native_harnesses(tmp_path)
     for native in (".agents", ".claude"):
         skill = tmp_path / native / "skills/document-organize/SKILL.md"
         assert skill.is_file()
+
+
+def test_default_adopted_repo_renders_both_skill_trees(tmp_path):
+    """Would fail if deselecting skills in this repository changed consumer rendering defaults."""
+    import json
+
+    from ai_dlc.files import assets
+    from ai_dlc.harness.agents import render_agents
+
+    (tmp_path / "ai-dlc.toml").write_text(
+        'schema=4\n[roles]\nagent-client=["claude-code","codex"]\n'
+    )
+    render_agents(tmp_path, apply=True)
+    names = sorted(path.name for path in (assets("agents") / "skills").iterdir() if path.is_dir())
+    assert names
+    owned = json.loads((tmp_path / ".ai-dlc/agent-ownership.json").read_text())["files"]
+    for name in names:
+        for tree in (".claude/skills", ".agents/skills"):
+            relative = f"{tree}/{name}/SKILL.md"
+            assert (tmp_path / relative).is_file(), relative
+            assert relative in owned
+    assert render_agents(tmp_path)["clean"]
+
+
+def test_this_repository_commits_no_rendered_skill_copies():
+    """Contributors load skills from the workflow plugin instead of rendered copies."""
+    import json
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    tracked = subprocess.run(
+        ["git", "ls-files", ".agents/skills", ".claude/skills"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if tracked.returncode:
+        pytest.skip("not a git checkout")
+    assert tracked.stdout == ""
+    owned = json.loads((root / ".ai-dlc/agent-ownership.json").read_text())
+    assert not [name for name in owned.get("files", {}) if "/skills/" in name]

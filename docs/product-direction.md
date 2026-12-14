@@ -1,27 +1,47 @@
-# AI-DLC product direction
+# ai-dlc product direction
 
-Status: approved product promise; delivery references reconciled September 10, 2026. The roadmap distinguishes implemented, proposed, cancelled and unverified scope.
+Understand what ai-dlc promises to do, what it leaves to its neighbours, and
+the user outcomes it is measured against.
+
+Status: feature-frozen as of 2026-10 by
+[ADR 0001](decisions/0001-refocus-ai-dlc.md), which owns the in-scope list.
+Changes outside it are closed with a pointer; bug fixes in frozen areas are
+welcome. The roadmap distinguishes implemented, proposed, cancelled and
+unverified scope.
 
 ## Product promise
 
-AI-DLC prepares a development environment, connects the user's preferred tools,
-and equips the chosen harness with a consistent way to take a new product or an
-existing product through a verified improvement.
+ai-dlc is a local workflow, machine-provisioning and work-lifecycle tool. It
+prepares a developer machine and authors one optional workflow plugin of
+guidance, hooks and team skills. It finishes reviewed work only against the
+merged revision and its CI receipts. It does not evaluate harnesses (flightdeck
+does) or define what runs in cloud sandboxes (hangar's claim-time renderer does).
 
 Its durable value is the relationship between tools, artifacts, decisions, and
-workflows. OpenSpec currently provides formal specification; personal projects use GitHub Issues and Projects, while Jira Cloud is the selected work target. Codex and Claude Code have implemented client adapters; Antigravity project guidance is implemented; installed-client qualification remains unverified. These choices are replaceable. Stable responsibilities survive provider changes.
+workflows. OpenSpec currently provides formal specification; personal projects
+use GitHub Issues and Projects, while Jira Cloud is the selected work target.
+The workflow plugin and managed sections target Claude Code and Codex; client
+rendering is frozen (ADR 0001) and installed clients are unqualified. These choices
+are replaceable.
 
-The harness performs development and can use installed tools directly. AI-DLC
+The harness performs development and can use installed tools directly. ai-dlc
 provides setup, guidance, integration, validation, and evidence services where
 useful. Existing project policies still determine required checks and completion.
 
+Teams should be able to scaffold their own development flow. They choose
+supported tools and clients, keep repository policy and acceptance commands in
+the project, and share only the guidance they need. Start with setup, selected
+guidance and useful local checks; add tracked delivery, formal specifications
+and other stages when the team's work needs them. Profiles and team sources
+carry selected practices without making this repository's own process mandatory
+downstream.
+
 ## Immediate adoption outcome
 
-Install AI-DLC on the work computer and adopt work repositories with their own
-Jira configuration and local credentials, exposing consistent guidance to Claude
-and Antigravity. A clone of the engine repository must not implicitly enroll work
-projects into AI-DLC's personal tracker. Keep Obsidian private; defer Confluence
-publication until the existing custom MCP can be reviewed.
+Install ai-dlc on the work computer and adopt work repositories with their own
+Jira configuration and local credentials. Claude Code and Codex get the same guidance
+from the plugin or managed sections. An engine clone must not enroll work projects
+into ai-dlc's personal tracker. Keep Obsidian private; Confluence publication is cut.
 
 ## User outcomes
 
@@ -34,17 +54,24 @@ publication until the existing custom MCP can be reviewed.
 4. Translate outcomes into behavioral specifications, deliverable tickets, and
    verification without repeatedly copying the same information.
 5. Add or replace components with clear compatibility, ownership, and update rules.
-6. Evaluate delivered products and the guidance used to produce them.
+6. Hand the workflow plugin to a team harness that can switch it on or off; flightdeck
+   measures whether it helps.
 
 ## Responsibilities and replaceability
+
+<div class="af-table--stack" markdown>
 
 | Part | Stable responsibility | Implemented foundation | Qualification or proposed follow-on |
 | --- | --- | --- | --- |
 | Environment | Reproduce tools and local bindings | Bootstrap, enrollment, project setup and connected readiness | Qualify selected machine and installed clients |
 | Integrations | Connect capabilities to selected systems | Provider metadata, contracts and scoped onboarding | Qualify actual selected provider deployments |
-| Harness support | Expose tools, guidance, and context | Managed Codex/Claude/Antigravity guidance and pinned bundles | Qualify native recognition and authentication |
-| Workflows | Guide decisions and handoffs | Product shaping, traceability and optional Design PM guidance | Measure outcomes using approved human evaluations |
-| Evaluation | Establish achieved outcomes | Checks, gates, pending skill experiments | Target walkthroughs and product/design comparisons |
+| Harness support | Author one optional workflow plugin; render managed sections into developer repos | The workflow plugin and its Codex form ([#191](https://github.com/Sean-Koval/ai-dlc/issues/191)–[#193](https://github.com/Sean-Koval/ai-dlc/issues/193), shipped); managed client guidance and pinned bundles | The team harness pins the plugin ([hangar#139](https://github.com/Sean-Koval/hangar/issues/139)); flightdeck compares runs with and without it |
+| Workflows | Guide decisions and handoffs | Product shaping, traceability and optional Design PM guidance | Bug fixes only while frozen |
+
+</div>
+
+Evaluation of harnesses and guidance is not an ai-dlc responsibility: flightdeck
+owns it. Required checks and finish gates still establish delivery evidence.
 
 ## Product development workflow
 
@@ -65,9 +92,13 @@ contracts, or operational evidence. Small work uses small artifacts.
 
 ## Principles and limits
 
+- Keep recurring context small and relevant. Prefer short shared rules and links
+  to task-specific guidance; measure cost and failures caught before adding more
+  process. Required commands should test project behavior; product choices, test
+  adequacy and design quality remain review judgments.
 - Prefer existing tools; build integration where it removes coordination work.
   Tencent teamai repositories are a supported team-source format, not a runtime
-  dependency; AI-DLC reads their safe, pinned subset through profile subscriptions.
+  dependency; ai-dlc reads their safe, pinned subset through profile subscriptions.
   Prove a small component contract with real adapters before expanding it.
 - Make installation, configuration, instructions, and readiness understandable
   together while preserving their separate data ownership.
@@ -83,25 +114,27 @@ contracts, or operational evidence. Small work uses small artifacts.
 
 ## Delivery boundaries
 
-Initial qualification targets: native macOS arm64 and an Ubuntu 24.04 arm64
-devcontainer. Each remains unverified until its actual walkthrough succeeds.
-Hosted platforms, executable workflow packages, knowledge onboarding and release publication remain separately scoped follow-ons. Antigravity project adapters are implemented; qualify the actual installed version before claiming successful client adoption.
+Still to qualify: machine bootstrap on macOS and Linux, the workflow plugin in
+Claude Code ([#53](https://github.com/Sean-Koval/ai-dlc/issues/53)), and the local
+lifecycle against Jira Cloud ([#85](https://github.com/Sean-Koval/ai-dlc/issues/85)).
+Each stays unverified until its walkthrough succeeds. Cloud execution is hangar's and
+evaluation flightdeck's; the [scope freeze](decisions/0001-refocus-ai-dlc.md) governs
+the rest.
 
-The code remains a v4 implementation candidate. Missing v4 qualification and release evidence remains missing. The former
-tracking issue #17 was cancelled as NOT_PLANNED, not completed; any renewed
-release work requires separately approved scope.
+The last release is v0.4.0 (September 14, 2026); the
+[changelog](https://github.com/Sean-Koval/ai-dlc/blob/main/CHANGELOG.md) lists later
+changes. Release-tracking issue #17 was cancelled as not planned.
 
-## Navigation
+## Next
 
-- [Draft provider toolset requirements](design/provider-toolsets-prd.md) and
-  [implementation sequence](archive/planning/2026-09-06-provider-toolsets.md):
-  requested Plane/Jira/Confluence integration with Obsidian retained; proposed
-  scope, not shipping capability.
+<div class="af-next" markdown>
 
+- [ADR 0001: the scope freeze and in-scope list](decisions/0001-refocus-ai-dlc.md)
 - [Roadmap](roadmap.md)
-- [Delivery architecture](design/framework-delivery.md)
-- [Executor handoff](archive/handoffs/framework-delivery.md)
-- [V4 proposal](../openspec/changes/archive/2026-09-12-portable-development-v4/proposal.md)
-- [Enrollment design and follow-on cycles](../openspec/changes/archive/2026-09-03-portable-profile-enrollment/historical-design.md)
 - [Current architecture](architecture.md)
+- [Migration notes](migration.md)
 - [Actual release evidence](release-verification.md)
+
+</div>
+
+Earlier plans are in git history and `openspec/changes/archive/`.

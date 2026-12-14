@@ -8,21 +8,24 @@ import os
 import re
 import secrets
 import stat
-from collections.abc import Callable
+import tomllib
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import tomli_w
 
-from ai_dlc.config import load_project
+from ai_dlc.config import load_project, resolve_layers
 from ai_dlc.environment.team_sources import enrolled_sources
 from ai_dlc.files import assets, atomic_write, inside
 from ai_dlc.harness import workflow_bundles as bundle_fs
 from ai_dlc.harness.components import load_component_catalog, resolve_components
 from ai_dlc.harness.team_source_render import check_source_skill_destinations, merge_source_items
+from ai_dlc.harness.windows_render import WindowsRenderState
 from ai_dlc.harness.workflow_bundles import MissingBundlePath, load_vendored_bundle
 from ai_dlc.locking import project_write_lock
+from ai_dlc.providers import provider_kind
 
 _BUNDLE_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -271,6 +274,9 @@ def _restore_render_change(change: _RenderChange) -> None:
     # their identity then unlinking the name can delete a late authored file.
 
 
+# Freeze (ADR 0001): no new clients, client formats or per-runtime translation here.
+# Cloud sandboxes are rendered by hangar at claim time. The existing clients stay
+# supported for local repositories.
 CLIENT_SKILL_DIRECTORIES = {
     "claude-code": ".claude",
     "codex": ".agents",
@@ -590,7 +596,7 @@ def _plan_bundle_files(
 
 def _apply_render_transaction(
     state: _RenderState,
-    planned: dict[str, str],
+    planned: Mapping[str, str | bytes],
     removed: list[str],
     changed: list[str],
 ) -> list[str]:
@@ -605,8 +611,9 @@ def _apply_render_transaction(
                 raise OSError("render destination parent is unavailable")
             changes.append(_RenderChange(name, parent, state.snapshots[name]))
         for change in changes:
+            content = None if change.path in removed else planned[change.path]
             _publish_render_change(
-                state, change, None if change.path in removed else planned[change.path].encode()
+                state, change, content.encode() if isinstance(content, str) else content
             )
         state.verify_directories()
         for change in changes:
@@ -904,7 +911,9 @@ _Reader = Callable[[str], bytes | None]
 _TextReader = Callable[[str], str]
 
 
-def _render_readers(root: Path, state: _RenderState | None) -> tuple[_Reader, _TextReader]:
+def _render_readers(
+    root: Path, state: _RenderState | WindowsRenderState | None
+) -> tuple[_Reader, _TextReader]:
     """Build byte and normalized-text readers bound to the transaction state or root."""
 
     def read(name: str) -> bytes | None:
@@ -933,38 +942,128 @@ def _resolve_render_clients(config: dict[str, Any], client: str | None) -> list[
     return clients
 
 
-def _validate_required_hooks(config: dict[str, Any], clients: list[str]) -> None:
-    """Reject required hooks that the selected client versions cannot provide locally."""
+def _validate_required_hooks(config: dict[str, Any], clients: list[str]) -> list[str]:
+    """Reject required hooks below a client's hook floor; return warnings for unknown versions."""
+    warnings: list[str] = []
     for selected_client in clients:
         settings = config.get("agents", {}).get("clients", {}).get(selected_client, {})
         readiness = hook_readiness(
             selected_client,
             settings.get("version", ""),
-            "local",
             settings.get("required_hooks", []),
         )
         if not readiness["ready"]:
-            raise ValueError(
-                f"unsupported required hooks for {selected_client}: {readiness['unavailable']}"
-            )
+            reason = readiness.get("reason") or f"unsupported hooks {readiness['unavailable']}"
+            raise ValueError(f"unsupported required hooks for {selected_client}: {reason}")
+        warnings.extend(readiness["warnings"])
+    return warnings
 
 
-def _shared_guidance_lines(checks: dict[str, Any], index: str, bundle_index: str) -> list[str]:
+def _shared_guidance_lines(
+    config: dict[str, Any], clients: list[str], index: str, bundle_index: str
+) -> list[str]:
     """Compose the shared AGENTS.md guidance body lines."""
+    roles = config.get("roles", {})
+
+    def selected(role: str) -> str | None:
+        provider_id = roles.get(role)
+        return provider_id if provider_id and provider_id != "none" else None
+
+    specification = selected("specs")
+    tracker = selected("tracker")
+    scm = selected("scm")
+    knowledge = selected("knowledge")
+    specification_kind = provider_kind(config, specification)
+    tracker_kind = provider_kind(config, tracker)
+    scm_kind = provider_kind(config, scm)
+    github_scm = scm_kind == "github"
+    builtin_tracker = tracker_kind in {"github-issues", "jira-cloud", "plane"}
+    openspec = specification_kind == "openspec"
+    finish = github_scm and builtin_tracker
+    checks = config.get("checks", {})
+
     lines = [
         "# Shared project guidance",
         "",
-        "Read ai-dlc.toml and the active .ai-dlc/work record before work.",
-        "Use specification artifacts for implementation tasks and the tracker for priority/status.",
-        "Before writing or modifying implementation code, create and validate an OpenSpec change (proposal, specs, design, tasks) with openspec validate.",
-        "Finalize required specifications before review; archive OpenSpec changes on the delivery branch before merge with ai-dlc work archive. Complete work through ai-dlc work finish.",
-        "Immediately before merge, update from the target branch and rerun required checks; record documentation dispositions again only for targets the gate reports stale.",
-        "Finish from a checkout at the merge commit; when the target branch moved, use a temporary detached worktree.",
-        "Store architecture, design, decisions and runbooks in docs/. Keep personal notes in knowledge.",
-        "",
-        "## Verification",
-        "",
+        "Read ai-dlc.toml and the active .ai-dlc/work record, if present, before work.",
     ]
+    if specification:
+        lines.append(
+            "Use specification artifacts for implementation tasks; finalize required "
+            "specifications before review and follow the selected specification provider's "
+            "instructions."
+        )
+    if tracker:
+        lines.append(
+            "Use the selected tracker for priority and status; follow its provider instructions."
+        )
+        lines.append(
+            "Raise a question only a person can answer as a decision work item in the tracker "
+            "that blocks the work, with options, a recommendation, the default if unanswered, "
+            "scope and a due date; do not ask it in chat."
+        )
+    if openspec:
+        archive_timing = " before merge" if github_scm else ""
+        lines.append(
+            f"Archive OpenSpec changes on the bound delivery branch{archive_timing} with "
+            "`ai-dlc work archive`."
+        )
+    if github_scm:
+        lines.append(
+            "Immediately before merge, update from the target branch and rerun required checks."
+        )
+        if "documentation" in checks.get("required", []):
+            lines.append(
+                "Record documentation dispositions again only for targets the required "
+                "documentation gate reports stale."
+            )
+    if finish:
+        lines.append("Complete work through `ai-dlc work finish`.")
+    if finish and openspec:
+        lines.append(
+            "Finish from a checkout at the merge commit; when the target branch has moved, "
+            "run `ai-dlc work finish <work-id> --at-merge`, or prepare a temporary detached worktree "
+            "at that commit, finish there, then remove it."
+        )
+    lines.append(
+        "Store architecture, design and runbooks in docs/; record a decision that binds "
+        "code or architecture as an ADR in docs/decisions."
+    )
+    if knowledge:
+        lines.append(
+            "Keep personal notes in the selected knowledge provider and follow its instructions."
+        )
+    bound_push_clients = [
+        client
+        for client in clients
+        if "bound-push"
+        in config.get("agents", {}).get("clients", {}).get(client, {}).get("required_hooks", [])
+    ]
+    if bound_push_clients:
+        client_names = ", ".join(f"`{client}`" for client in bound_push_clients)
+        policy = config.get("agents", {}).get("bound_push_policy", "all-branches")
+        if policy == "all-branches":
+            lines.append(
+                f"For the selected bound-push clients ({client_names}), the `all-branches` "
+                "policy applies: covered publication still requires reviewed tracker-bound "
+                "work, even when the general workflow permits a record-free pull request. "
+                "Every associated work record still requires complete local validation."
+            )
+        else:
+            lines.append(
+                f"For the selected bound-push clients ({client_names}), the `tracked-branches` "
+                "policy applies: covered publication may proceed without a work record only "
+                "when a complete readable local inventory proves the branch is unbound. Every "
+                "associated work record still requires complete local validation."
+            )
+        lines.append(
+            "The supported direct Git push and GitHub PR-create payloads for these clients are "
+            "limited to recognized Bash/exec_command coverage; external terminals and arbitrary "
+            "wrappers are excluded. Remote tracker state, arbitrary terminal enforcement, native "
+            "approval and repository review, required checks, merge identity, receipts, and "
+            "finish remain separate."
+        )
+    lines.extend(["", "## Verification", ""])
     for name in checks.get("required", []):
         lines.append(f"- {name}: `{checks.get('commands', {}).get(name, 'MISSING COMMAND')}`")
     lines.extend(
@@ -1150,13 +1249,17 @@ def _collect_render_changes(
 
 def _apply_render_plan(
     root: Path,
-    state: _RenderState | None,
+    state: _RenderState | WindowsRenderState | None,
     bundle_participates: bool,
     planned: dict[str, str],
     removed: list[str],
     changed: list[str],
 ) -> list[str]:
     """Write the plan transactionally for bundle renders, otherwise file by file."""
+    if isinstance(state, WindowsRenderState):
+        return state.apply(
+            {name: body.encode() for name, body in planned.items()}, removed, changed
+        )
     if bundle_participates:
         if state is None:
             raise ValueError("bundle render requires a bound project transaction")
@@ -1174,13 +1277,16 @@ def _render_agents(
     root: Path,
     apply: bool = False,
     client: str | None = None,
-    target: str = "local",
-    state: _RenderState | None = None,
+    state: _RenderState | WindowsRenderState | None = None,
 ) -> dict[str, Any]:
     root = Path(root).resolve()
     read, text = _render_readers(root, state)
 
-    config = load_project(root)
+    config = (
+        resolve_layers([("project", tomllib.loads((read("ai-dlc.toml") or b"").decode()))]).values
+        if isinstance(state, WindowsRenderState)
+        else load_project(root)
+    )
     bundle_ids = _selected_bundle_ids(config)
     bundles = _load_selected_bundles(root, bundle_ids)
     _raise_bundle_collisions(bundles)
@@ -1194,8 +1300,15 @@ def _render_agents(
     clients = _resolve_render_clients(config, client)
     skill_sources = _skill_sources(config)
     selected_sources = enrolled_sources()
-    team_body, source_skills = merge_source_items(selected_sources, config, skill_sources, bundles)
-    _validate_required_hooks(config, clients)
+    team_body, source_skills = merge_source_items(
+        selected_sources,
+        config,
+        skill_sources,
+        bundles,
+        clients,
+        CLIENT_SKILL_DIRECTORIES,
+    )
+    hook_warnings = _validate_required_hooks(config, clients)
     try:
         components = resolve_components(config, load_component_catalog(root, config))
     except TypeError as exc:
@@ -1204,7 +1317,7 @@ def _render_agents(
     referenced_guidance = {
         guidance for component in components["components"] for guidance in component["guidance"]
     }
-    lines = _shared_guidance_lines(config.get("checks", {}), index, _bundle_index(bundles))
+    lines = _shared_guidance_lines(config, clients, index, _bundle_index(bundles))
     agents_body = "\n".join(lines) + team_body
     planned = _plan_guidance_files(text, agents_body, clients)
     servers, codex, antigravity = _plan_mcp_servers(config, clients)
@@ -1273,16 +1386,20 @@ def _render_agents(
         result["source_notes"] = selected_sources.notes
     if retained_backups:
         result["retained_backups"] = retained_backups
+    if hook_warnings:
+        result["warnings"] = hook_warnings
     return result
 
 
-def render_agents(
-    root: Path, apply: bool = False, client: str | None = None, target: str = "local"
-) -> dict[str, Any]:
+def render_agents(root: Path, apply: bool = False, client: str | None = None) -> dict[str, Any]:
     """Render project guidance, transactionally when bundle outputs participate."""
+    if os.name == "nt":
+        from ai_dlc.harness.windows_render import render_windows
+
+        return render_windows(root, apply=apply, client=client)
     absolute = Path(root).resolve()
     if not apply:
-        return _render_agents(absolute, apply=False, client=client, target=target)
+        return _render_agents(absolute, apply=False, client=client)
     config = load_project(absolute)
     selected = bool(_selected_bundle_ids(config)) or enrolled_sources().enrolled
     ownership_path = absolute / ".ai-dlc" / "agent-ownership.json"
@@ -1297,10 +1414,10 @@ def render_agents(
         ):
             state = _RenderState(bound, parent, descriptor)
             try:
-                return _render_agents(bound, apply=True, client=client, target=target, state=state)
+                return _render_agents(bound, apply=True, client=client, state=state)
             finally:
                 state.close()
-    return _render_agents(absolute, apply=True, client=client, target=target)
+    return _render_agents(absolute, apply=True, client=client)
 
 
 def _rule_links(body: str) -> str:
@@ -1310,7 +1427,7 @@ def _rule_links(body: str) -> str:
 
 def _antigravity_rule(body: str) -> str:
     return (
-        "# AI-DLC native project rule\n\n"
+        "# ai-dlc native project rule\n\n"
         "Activate this rule as Always On in the native client. Read AGENTS.md at the "
         "repository root before work. Commands and artifact paths below are repository-root "
         "relative. Client recognition and login require a separate native walkthrough.\n\n"
@@ -1376,37 +1493,78 @@ def _skill_sources(config: dict) -> dict[str, str]:
     return {name: content[name] for name in sorted(set(selected))}
 
 
-def hook_readiness(client: str, version: str, target: str, required: list[str]) -> dict:
+def _version_tuple(version: str) -> tuple[int, ...] | None:
+    """Parse a dotted-integer version; anything else is unknown."""
+    match = re.match(r"\d+(?:\.\d+)*", version.strip())
+    if match is None:
+        return None
+    return tuple(int(part) for part in match.group(0).split("."))
+
+
+def hook_readiness(client: str, version: str, required: list[str]) -> dict:
+    """Compare required hooks with the client's hook floor.
+
+    The floor is a coverage statement, not qualification. An unset version is
+    allowed with a warning; a version below the floor is refused.
+    """
     import tomllib
 
     matrix = tomllib.loads((assets("agents") / "capabilities.toml").read_text())
-    supported = set()
-    for fixture in matrix["fixtures"]:
-        if (fixture["client"], fixture["version"], fixture["target"]) == (client, version, target):
-            supported.update(fixture["hooks"])
-    unavailable = sorted(set(required) - supported)
-    return {
-        "ready": not unavailable,
-        "unavailable": unavailable,
+    entry = matrix.get("clients", {}).get(client, {})
+    supported = set(entry.get("hooks", []))
+    floor = entry.get("min_version", "")
+    result: dict[str, Any] = {
+        "ready": True,
+        "unavailable": sorted(set(required) - supported),
         "supported": sorted(supported),
+        "min_version": floor,
         "coverage": matrix["coverage"],
+        "warnings": [],
     }
+    if result["unavailable"]:
+        result["ready"] = False
+        return result
+    if not required:
+        return result
+    if not version:
+        result["warnings"].append(
+            f"{client} version is unset; required hooks assume {client} >= {floor}"
+        )
+        return result
+    current, minimum = _version_tuple(version), _version_tuple(floor)
+    if current is None or minimum is None or current < minimum:
+        result["ready"] = False
+        result["unavailable"] = sorted(set(required))
+        result["reason"] = f"requires {client} >= {floor} (configured {version})"
+    return result
 
 
 def target_hooks(config: dict, target: str) -> dict:
+    """Hook readiness for an execution target; targets without hooks provide none."""
+    from ai_dlc.setup.targets import execution_target
+
+    hooks_available = execution_target(target).get("hooks") != "unavailable"
     clients = config.get("agents", {}).get("clients", {})
-    results = {
-        name: hook_readiness(
-            name, settings.get("version", ""), target, settings.get("required_hooks", [])
-        )
-        for name, settings in clients.items()
-    }
+    results = {}
+    for name, settings in clients.items():
+        required = settings.get("required_hooks", [])
+        if hooks_available:
+            results[name] = hook_readiness(name, settings.get("version", ""), required)
+        else:
+            results[name] = {
+                "ready": not required,
+                "unavailable": sorted(required),
+                "supported": [],
+                "warnings": [],
+                "reason": f"execution target {target} provides no hooks",
+            }
     return {
         "ready": all(result["ready"] for result in results.values()),
         "clients": results,
         "unavailable": [
             f"{name}:{hook}" for name, result in results.items() for hook in result["unavailable"]
         ],
+        "warnings": [warning for result in results.values() for warning in result["warnings"]],
     }
 
 

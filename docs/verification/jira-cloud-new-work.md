@@ -2,7 +2,7 @@
 
 This is the bounded Jira child of [issue20](https://github.com/Sean-Koval/ai-dlc/issues/20),
 not completion of its optional Plane/live-qualification scope. The formal
-[JC01–06 specification](../../openspec/changes/archive/2026-09-08-jira-cloud-new-work/specs/jira-cloud-new-work/spec.md),
+[JC01–06 specification](https://github.com/Sean-Koval/ai-dlc/blob/main/openspec/changes/archive/2026-09-08-jira-cloud-new-work/specs/jira-cloud-new-work/spec.md),
 [adapter design](../design/jira-cloud.md) and [setup runbook](../runbooks/jira-cloud-setup.md)
 state the supported contract and remaining inputs. No company API was contacted.
 
@@ -100,11 +100,11 @@ This evidence paragraph was added afterwards; source and tests stayed unchanged.
 Narrow independent re-review of the repair remains pending. The live company,
 platform, merged-CI and delivery limits above remain unchanged.
 
-## Walkthrough preparation — September 14, 2026
+## Walkthrough preparation, September 14, 2026
 
 Tracked by [issue #85](https://github.com/Sean-Koval/ai-dlc/issues/85).
 The inspected engine revision is `dd05f1f1ba919d2647e46049b7cd48fbb21be1fb` (the merge of PR #131), on macOS
-15.3.2 (24D81), ARM64, Python 3.12.11, AI-DLC 0.4.0. This is preparation evidence,
+15.3.2 (24D81), ARM64, Python 3.12.11, ai-dlc 0.4.0. This is preparation evidence,
 not a live Jira qualification. No Jira host was contacted and no Jira request,
 issue, transition, PR or completion response was produced by this walkthrough.
 

@@ -5,7 +5,7 @@ description: Use when a product request has unclear users, outcomes, constraints
 
 # Discovery
 
-Shape the smallest worthwhile increment before specifications or code. AI-DLC
+Shape the smallest worthwhile increment before specifications or code. ai-dlc
 supplies guidance; the harness applies judgment using the project's chosen tools.
 Read repository product context, architecture and relevant provider instructions.
 
@@ -23,7 +23,7 @@ Read repository product context, architecture and relevant provider instructions
 
 Use `docs/templates/product-brief.md` when present. Worked examples:
 `docs/examples/product-shaping/greenfield.md` and
-`docs/examples/product-shaping/brownfield.md`. In the AI-DLC source repository,
+`docs/examples/product-shaping/brownfield.md`. In the ai-dlc source repository,
 these assets live under `agents/templates/` and `agents/examples/`. In older
 projects without them, use these sections directly; do not require adoption.
 
@@ -46,6 +46,8 @@ with its source. IDs are scoped to that named brief. Use these exact sections:
    evidence or a planned check. Keep missing facts explicitly unresolved.
 8. **Next slice** — smallest action, evidence goal, dependencies and exit condition.
 9. **Unresolved decisions** — unknowns, contradictions, owner and resolution method.
+   A question only a person can answer becomes one decision work item in the
+   selected tracker, blocking the work, instead of a question in chat.
 
 Reuse existing IDs and name their canonical owner; downstream PRDs/specifications
 reference them rather than renumbering or duplicating authority. Separate proposed

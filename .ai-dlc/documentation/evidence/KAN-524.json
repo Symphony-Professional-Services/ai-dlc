@@ -1,0 +1,55 @@
+{
+  "decisions": [
+    {
+      "bound": {
+        "changes/KAN-524.security.md": "d0442b1e2600b2dca7b2afd00b15cc7dfa5acda3c0fac484a19c2256f78412cb"
+      },
+      "outcome": "updated",
+      "reason": "KAN-524 follow-up: the fragment says a customer repository returns customer records of its own project only.",
+      "reviewer": "Claude (agent)",
+      "target": "changes/KAN-524.security.md"
+    },
+    {
+      "bound": {
+        "catalog:docs/architecture.md": "788b593066fcd5d1c9eb9ebbc3869971131d3ddb3ea3396bc8b9a6ea48ca8b55",
+        "docs/architecture.md": "d180762ec90f2ed879db60e65997a05c8a7dc9e1f5627fecbefab188b9818c9d",
+        "src/ai_dlc/documentation/knowledge_check.py": "d8277b3463c314ec4e158be644e3a37100e2d1fd721c004d50e4a57613a61069"
+      },
+      "outcome": "reviewed-no-change",
+      "reason": "Main wrapped the source layout table for display. The customer read filter remains inside the existing knowledge package and keeps its entry points.",
+      "reviewer": "Codex (agent)",
+      "target": "docs/architecture.md"
+    },
+    {
+      "bound": {
+        "catalog:docs/design/local-and-shared-knowledge.md": "dda625604166b9fffe1120b9d4b69a9d919e36a1c66352d8de79c3d718083bab",
+        "docs/design/local-and-shared-knowledge.md": "0035b391ba8f9fb596cfe76b8e5b594f9749be494688b17d351702383486185a",
+        "src/ai_dlc/documentation/knowledge_check.py": "d8277b3463c314ec4e158be644e3a37100e2d1fd721c004d50e4a57613a61069"
+      },
+      "outcome": "reviewed-no-change",
+      "reason": "Main wrapped the skill table for display. Its local capture and publication rules still hold. The customer runbook describes which project a customer repository may read.",
+      "reviewer": "Codex (agent)",
+      "target": "docs/design/local-and-shared-knowledge.md"
+    },
+    {
+      "bound": {
+        "catalog:docs/runbooks/customer-knowledge.md": "d22c04b0b05bd35557a43b8dbeb426712090028b5182522da2bfc463ee5e88ac",
+        "docs/runbooks/customer-knowledge.md": "f6d2cdd14c2b8aeb937fe2c091a4c21abf183719110e7caacdc983509a4efa72"
+      },
+      "outcome": "updated",
+      "reason": "KAN-524 follow-up: one sentence says a customer repository returns only its own project's customer records.",
+      "reviewer": "Claude (agent)",
+      "target": "docs/runbooks/customer-knowledge.md"
+    },
+    {
+      "bound": {
+        "tests/test_knowledge_customer_reads.py": "c1e6793da4d31be8d3283c7145291a5663f1a19957040395198fa0a5ac054206"
+      },
+      "outcome": "updated",
+      "reason": "KAN-524 follow-up: a test reads another project's customer record from a customer repository through the git and vault providers.",
+      "reviewer": "Claude (agent)",
+      "target": "tests/test_knowledge_customer_reads.py"
+    }
+  ],
+  "schema": 2
+}

@@ -9,7 +9,7 @@ The change reconciles existing documentation, adds content-bound impact review,
 prepares bounded evidence for existing harnesses, validates citations, creates
 additive private workspaces, and extends pinned SDK skills with references.
 Formal scenarios live in the six named OpenSpec changes. The
-[historical baseline](../archive/verification/documentation-baseline.json) owns the initial inventory and
+[historical baseline](https://github.com/Sean-Koval/ai-dlc/blob/main/docs/archive/verification/documentation-baseline.json) owns the initial inventory and
 its dated dispositions; later changes do not silently refresh that record.
 
 ## Required local checks
@@ -67,7 +67,7 @@ attempt revealed underspecified allowed enum values in the skill; validation
 rejected them. The skill now declares the exact allowed categories/dispositions;
 its fresh structured rerun is recorded separately below.
 
-AI-DLC now opts into the documentation manifest check. Historical exemptions and
+ai-dlc now opts into the documentation manifest check. Historical exemptions and
 current dispositions are explicit reviewed JSON under `.ai-dlc/documentation/`.
 Those records bind source bytes and the selected base; they do not prove the
 reviewer's semantic judgment. Fresh project adoption does not enable this gate
@@ -105,7 +105,7 @@ validated, and repeat workspace setup created no files or replaced annotations.
 
 The six implementation changes have been archived with canonical purpose text and
 work references updated. Their GitHub issues remain open until integration and
-AI-DLC completion gates pass. Archival does not certify the pending native or
+ai-dlc completion gates pass. Archival does not certify the pending native or
 company-specific walkthroughs.
 
 ## Native directory mount qualification — September 11, 2026
@@ -212,10 +212,10 @@ Evidence for workspace diagnostics comes from three separate sources:
 Work-computer projects and skills, Antigravity, other desktop platforms and
 synchronization remain unverified.
 
-## Native workspace and external MCP follow-up — September 14, 2026
+## Native workspace and external MCP follow-up, September 14, 2026
 
 [Issue #53](https://github.com/Sean-Koval/ai-dlc/issues/53) tracks the remaining
-qualification. Engine revision `dd05f1f1ba919d2647e46049b7cd48fbb21be1fb` (PR #131 merge), AI-DLC 0.4.0, Python
+qualification. Engine revision `dd05f1f1ba919d2647e46049b7cd48fbb21be1fb` (PR #131 merge), ai-dlc 0.4.0, Python
 3.12.11, macOS 15.3.2 (24D81), ARM64. A new disposable copy of the controlled
 messy project was built with `tests/fixtures/messy_project.py`; its committed
 revision was `3fc1c15a7c48d0fc823238d9b42bf8a58811c158`. A separate new vault
@@ -294,3 +294,23 @@ per-work evidence file. That is one delivery on one repository. The PR #44
 sequence was not replayed under the new rules, no second concurrent pull request
 has yet been merged with them, and generated projects have not exercised the
 template workflow's new full-depth checkout and `AI_DLC_DOCS_BASE`.
+
+## Changed-file binding — November 14, 2026
+
+KAN-533, KAN-534. On this date one merge (KAN-503) staled the dispositions of five
+open pull requests that changed none of its files. Each had to merge main in and
+record again. A decision for `docs/architecture.md` bound most of `src/ai_dlc`, so
+nearly any merge staled it.
+
+A decision now binds its target page, its catalog entry and the mapped files its
+branch changed. A stored decision passes when it bound the current content of each
+of those. So one recorded before part of the change reached the target still passes.
+
+`tests/test_document_evidence.py` adds five cases. A target change to a mapped file
+the branch left alone stays valid. A target change to a file the branch changed is
+stale, with the path named. So is a target change to the page itself, and a new
+mapped change after recording. A decision whose change reached the target first
+stays valid.
+
+Not yet exercised: a second pull request merged under the new rule on this
+repository, and generated projects.
